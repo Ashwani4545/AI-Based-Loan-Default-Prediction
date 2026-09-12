@@ -1,0 +1,16 @@
+===== AegisBank Loan Risk Report =====
+Borrower:    asd
+Loan Amount: $23,456,789.00
+Annual Inc:  $1,234,567,890.00
+
+Default Probability: 65.78%
+Risk Level:          HIGH RISK
+Decision:            Default
+Override:            False
+
+Key Risk Drivers (SHAP):
+  term__60_months                     +0.411654  (↑ risk)
+  int_rate                            +0.368666  (↑ risk)
+  risk_score                          -0.247763  (↓ risk)
+  avg_cur_bal                         +0.128024  (↑ risk)
+  bc_open_to_buy                      +0.108391  (↑ risk)
