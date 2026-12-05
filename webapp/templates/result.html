@@ -599,28 +599,39 @@
         </div>
         {% endfor %}
       {% else %}
-        <div class="shap-row">
-          <div class="shap-feat">Debt-To-Income (DTI)</div>
-          <div class="shap-bar-wrap"><div class="shap-bar" style="background:#ef4444;" data-width="85%"></div></div>
-          <div class="shap-val" style="color:#ef4444;">+0.412</div>
-        </div>
-        <div class="shap-row">
-          <div class="shap-feat">FICO Credit Score</div>
-          <div class="shap-bar-wrap"><div class="shap-bar" style="background:#22c55e;" data-width="70%"></div></div>
-          <div class="shap-val" style="color:#22c55e;">-0.345</div>
-        </div>
-        <div class="shap-row">
-          <div class="shap-feat">Revolving Line Utilization</div>
-          <div class="shap-bar-wrap"><div class="shap-bar" style="background:#ef4444;" data-width="60%"></div></div>
-          <div class="shap-val" style="color:#ef4444;">+0.218</div>
-        </div>
+        <p class="shap-sub">No reliable per-application attribution is available for this record. The interface will not substitute illustrative values.</p>
       {% endif %}
+      <div class="shap-sub" style="margin-top:14px;">Attribution method: <strong>{{ record.explanation_method or 'not recorded' }}</strong>. Feature-importance fallback is not a local SHAP explanation.</div>
     </div>
 
     <div style="margin-top:16px; display:flex; gap:24px; font-size:11px; font-family:'DM Mono',monospace; color:var(--tx-3);">
       <span><span style="color:#ef4444;">■</span> Increases Default Risk</span>
       <span><span style="color:#22c55e;">■</span> Decreases Default Risk (Protective)</span>
     </div>
+  </div>
+
+  <!-- Prediction Reliability Diagnostics -->
+  {% set reliability = record.reliability or {} %}
+  <div class="shap-card">
+    <div class="shap-title">🧭 Prediction Reliability & Review Signals</div>
+    <div class="shap-sub">Operational warning checks, not calibrated confidence or proof that a prediction is correct.</div>
+    <div style="font-size:14px;font-weight:700;margin-bottom:10px;color:{{ '#f59e0b' if reliability.human_review_recommended else 'var(--tx-1)' }};">
+      {{ reliability.status or 'NOT AVAILABLE' }}
+    </div>
+    {% if reliability.flags %}
+      <ul style="color:var(--tx-2);font-size:13px;line-height:1.8;">
+        {% for flag in reliability.flags %}<li>{{ flag | replace('_',' ') | title }}</li>{% endfor %}
+      </ul>
+    {% else %}
+      <p class="shap-sub">No heuristic warning was triggered by the available checks.</p>
+    {% endif %}
+    <div class="metrics-grid">
+      <div class="m-item"><div class="m-label">Near decision threshold</div><div class="m-val">{{ 'Yes' if reliability.near_threshold else 'No' if reliability.near_threshold is not none else 'N/A' }}</div></div>
+      <div class="m-item"><div class="m-label">Numeric outlier fraction</div><div class="m-val">{{ (reliability.numeric_outlier_fraction * 100)|round(1) ~ '%' if reliability.numeric_outlier_fraction is not none else 'N/A' }}</div></div>
+      <div class="m-item"><div class="m-label">Features outside reference range</div><div class="m-val">{{ (reliability.out_of_range_features or []) | join(', ') or 'None' }}</div></div>
+      <div class="m-item"><div class="m-label">Champion / challenger gap</div><div class="m-val">{{ reliability.champion_challenger_disagreement if reliability.champion_challenger_disagreement is not none else 'N/A' }}</div></div>
+    </div>
+    <p class="shap-sub" style="margin-bottom:0;">{{ reliability.methodology_note or 'Reliability diagnostics were not recorded for this assessment.' }}</p>
   </div>
 
   <!-- What-If Simulator -->
