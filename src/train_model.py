@@ -42,7 +42,7 @@ from utils.config import (
     PROCESSED_DATA_PATH, TARGET_COLUMN,
     TEST_SIZE, RANDOM_STATE,
     CHAMPION_MODEL_PATH, FEATURES_PATH,
-    METRICS_PATH, PREPROCESSOR_PATH,
+    METRICS_PATH, PREPROCESSOR_PATH, SENSITIVE_COLUMN,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s | %(message)s")
@@ -289,10 +289,43 @@ def main() -> None:
 
     args, _ = parser.parse_known_args()
 
-    X, y, categorical_values        = load_and_preprocess()
+    X, y, categorical_values = load_and_preprocess()
     X_train, X_val, X_test, y_train, y_val, y_test, imputer = split(X, y)
     model = train_xgboost(X_train, y_train)
     metrics = evaluate(model, X_val, y_val, X_test, y_test)
+
+    # Audit available group attributes on the same untouched test rows.
+    # They are read separately and are not model inputs.
+    from src.fairness_audit import audit_group_fairness, write_fairness_report
+    fairness_columns = [
+        col.strip() for col in os.environ.get("FAIRNESS_COLUMNS", SENSITIVE_COLUMN).split(",")
+        if col.strip()
+    ]
+    source_groups = pd.read_csv(PROCESSED_DATA_PATH, usecols=lambda col: col in fairness_columns)
+    fairness_report = {
+        "evaluation_split": "untouched_stratified_test",
+        "requested_group_columns": fairness_columns,
+        "unavailable_group_columns": [col for col in fairness_columns if col not in source_groups.columns],
+        "audits": {},
+    }
+    test_probabilities = model.predict_proba(X_test)[:, 1]
+    for column in fairness_columns:
+        if column not in source_groups.columns:
+            continue
+        aligned_groups = source_groups.loc[X_test.index, column]
+        fairness_report["audits"][column] = audit_group_fairness(
+            y_test, test_probabilities, aligned_groups,
+            threshold=metrics["decision_threshold"],
+            min_group_size=int(os.environ.get("FAIRNESS_MIN_GROUP_SIZE", "30")),
+        )
+    report_path = Path(__file__).resolve().parent.parent / "fairness_report.json"
+    write_fairness_report(fairness_report, report_path)
+    metrics["fairness_audit"] = {
+        "status": "generated" if fairness_report["audits"] else "no_requested_group_columns_available",
+        "report": "fairness_report.json",
+        "audited_columns": list(fairness_report["audits"]),
+    }
+    log.info("Group fairness report saved → %s", report_path)
     save_artifacts(model, metrics, list(X.columns), imputer, categorical_values)
     log.info("Training pipeline complete ✅")
 
