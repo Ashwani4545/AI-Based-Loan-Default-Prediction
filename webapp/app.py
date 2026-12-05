@@ -1278,25 +1278,28 @@ def handle_prediction(form_data):
         # Run in a daemon thread so the socket response is not delayed
         def _background_mlops():
             try:
-                # Scheduled retraining every 100 predictions
+                # Scheduled retraining is allowed only after independently
+                # verified outcomes have been safely appended to the training set.
                 if should_retrain():
-                    log.info("⚡ Scheduled retraining (every 100 predictions)…")
+                    log.info("⚡ Checking verified feedback for scheduled retraining…")
                     feedback_data = build_feedback_dataset()
-                    if feedback_data is not None:
-                        update_training_data(feedback_data)
-                        log.info("🔁 Feedback data appended to training set")
-                    retrain_model()
-                    reload_model()
+                    if feedback_data is not None and update_training_data(feedback_data):
+                        log.info("🔁 Verified feedback appended; evaluating candidate model")
+                        if retrain_model():
+                            reload_model()
+                    else:
+                        log.info("No complete verified feedback available; skipping scheduled retraining.")
 
-                # Drift detection
+                # Drift-triggered retraining uses the guarded champion/challenger
+                # wrapper; reload the live model only after candidate promotion.
                 from monitoring.drift_detection import detect_drift
                 current_data = get_current_data()
                 if current_data is not None:
                     _, drift_flag = detect_drift(REFERENCE_DATA, current_data)
                     if drift_flag:
-                        log.warning("🚨 DRIFT DETECTED — triggering retraining")
-                        retrain_model()
-                        reload_model()
+                        log.warning("🚨 DRIFT DETECTED — evaluating candidate retraining")
+                        if retrain_model():
+                            reload_model()
 
             except Exception as exc:
                 log.error("Background MLOps error: %s", exc)
@@ -1537,19 +1540,23 @@ def api_geo_risk():
 
 
 @app.route("/api/history/confirm", methods=["POST"])
-@login_required
+@role_required("risk_manager", "admin", "compliance")
 def confirm_outcome():
-    data      = request.json
+    data      = request.get_json(silent=True) or {}
     record_id = data.get("id")
     outcome   = data.get("outcome")
-    if record_id is None or outcome is None:
-        return jsonify({"error": "Missing ID or outcome"}), 400
+    if record_id is None or outcome not in (0, 1, "0", "1"):
+        return jsonify({"error": "A record ID and verified outcome (0 or 1) are required"}), 400
+    outcome = int(outcome)
     try:
         history = _load_history()
         updated = False
         for entry in history:
             if entry.get("id") == record_id:
                 entry["actual_outcome"] = outcome
+                entry["outcome_verified"] = True
+                entry["outcome_verified_by"] = current_user.email
+                entry["outcome_verified_at"] = datetime.now(timezone.utc).isoformat()
                 updated = True
                 break
         if updated:
