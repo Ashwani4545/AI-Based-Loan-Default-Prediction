@@ -43,3 +43,20 @@ def test_live_preprocessing_imputes_missing_values_with_training_medians():
     assert result.loc[0, "annual_inc"] == 30000.0
     assert result.loc[0, "term__60_months"] == 1.0
     assert np.isfinite(result.to_numpy()).all()
+
+
+def test_training_baseline_category_stays_all_zero():
+    names = ["term__60_months"]
+    imputer = SimpleImputer(strategy="median", keep_empty_features=True)
+    imputer.fit(pd.DataFrame({"term__60_months": [0.0, 1.0]}))
+
+    result = prepare_live_input(
+        {"term": "36_months"},
+        names,
+        imputer,
+        {"term": [" 36 months", " 60 months"]},
+    )
+
+    # " 36 months" is the first/drop_first baseline in the training schema.
+    # It must remain zero even when the dummy-column median is 0.5.
+    assert result.loc[0, "term__60_months"] == 0.0
