@@ -504,39 +504,38 @@ python -m src.data_preprocessing
 
 Outputs `data/processed/cleaned_data.csv`.
 
-### 5️⃣ Train
+### 5️⃣ Train the XGBoost model and save inference artifacts
 
 ```bash
 python -m src.train_model
 ```
 
-Trains Logistic Regression, Random Forest, and XGBoost. Selects the best by simulated profit score. Saves `models/loan_default_model.pkl` and `model_metrics.json`.
+The current training pipeline trains the XGBoost model and writes the complete inference bundle:
+- `models/champion_model.pkl` — trained classifier
+- `models/preprocessor.pkl` — training-only imputer, ordered feature names, and categorical schema
+- `utils/model_features.pkl` — ordered model feature list
+- `model_metrics.json` — validation-selected threshold and held-out test metrics
+- `fairness_report.json` — group-level screening metrics
 
-### 6️⃣ Save Feature List
+**Do not deploy a newly trained model without its matching `models/preprocessor.pkl` artifact.** The Flask prediction path deliberately rejects inference when that artifact is missing or incompatible.
 
-```bash
-python -m utils.preprocessor
-```
-
-Saves `utils/model_features.pkl` — the ordered column list used for inference alignment.
-
-### 7️⃣ (Optional) SHAP Plots + Fairness Report
+### 6️⃣ (Optional) SHAP Plots + Fairness Report
 
 ```bash
 python -m src.shap_explainer
 ```
 
-Saves plots to `explainability/` and `outputs/fairness_report.txt`.
+Saves explainability plots and fairness outputs under the configured output directories.
 
-### 8️⃣ (Optional) Evaluate Saved Model
+### 7️⃣ (Optional) Evaluate Saved Model
 
 ```bash
 python -m src.evaluate_model
 ```
 
-Overwrites `model_metrics.json` from the saved pkl.
+Evaluates the saved model and updates its metrics report.
 
-### 9️⃣ Run the Application
+### 8️⃣ Run the Application
 
 ```bash
 python webapp/app.py
@@ -560,7 +559,17 @@ docker-compose up --build
 
 Open: **http://localhost:5000**
 
-The `Dockerfile` uses Python 3.11-slim, installs requirements, copies the full project, and runs `webapp/app.py` via `python`.
+The Docker image uses Python 3.11 and starts the Flask application with Gunicorn. Build/deploy readiness requires the trained model, feature schema, processed reference data, and matching preprocessing artifact to be present in the build context.
+
+## ⚙️ Continuous Integration and Docker publishing
+
+The GitHub Actions workflow runs Python compilation, the unit test suite, a Flask/model-artifact smoke check, and a Docker image build on pushes and pull requests to `main`.
+
+Docker Hub publishing is optional and is disabled unless the repository variable `ENABLE_DOCKERHUB_PUBLISH` is set to `true`. To enable it, configure these repository secrets:
+- `DOCKERHUB_USERNAME`
+- `DOCKERHUB_TOKEN`
+
+The CI smoke check intentionally fails if `models/preprocessor.pkl` is missing or does not match the saved feature schema. Run the training pipeline, then commit the generated model bundle (or arrange a secure artifact delivery step) before expecting a deployable build.
 
 ---
 
