@@ -45,7 +45,19 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/webapp
           FLASK_ENV: testing
           AEGIS_SECRET_KEY: ci-only-not-a-production-secret
-        run: python -c "import app; assert app.app is not None; print('Flask application imported successfully')"
+        run: |
+          python - <<'PY'
+          import app
+          assert app.app is not None, "Flask application failed to initialise"
+          assert app.MODEL is not None, "Champion model artifact is missing"
+          assert app.MODEL_FEATURES, "Model feature schema is missing"
+          assert app.MODEL_PREPROCESSOR is not None, (
+              "models/preprocessor.pkl is missing or incompatible; run src/train_model.py "
+              "and commit the generated preprocessing artifact before deployment"
+          )
+          assert not app.REFERENCE_DATA.empty, "Processed reference data is missing"
+          print("Flask application and prediction artifacts are ready")
+          PY
 
       - name: Build Docker image
         run: docker build --tag loan-default-app:ci .
