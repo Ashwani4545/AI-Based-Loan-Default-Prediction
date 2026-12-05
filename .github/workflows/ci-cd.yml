@@ -56,6 +56,9 @@ jobs:
               "and commit the generated preprocessing artifact before deployment"
           )
           assert not app.REFERENCE_DATA.empty, "Processed reference data is missing"
+          client = app.app.test_client()
+          health = client.get("/health")
+          assert health.status_code == 200, f"Readiness check failed: {health.get_json()}"
           print("Flask application and prediction artifacts are ready")
           PY
 
