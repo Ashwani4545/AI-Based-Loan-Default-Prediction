@@ -19,6 +19,7 @@ def test_live_preprocessing_sanitizes_categories_and_uses_saved_imputer():
         {"loan_amnt": "1500", "annual_inc": "30000", "term": " 36 months"},
         names,
         imputer,
+        ["term"],
     )
 
     assert list(result.columns) == names
@@ -36,7 +37,7 @@ def test_live_preprocessing_imputes_missing_values_with_training_medians():
     }, columns=names)
     imputer = SimpleImputer(strategy="median", keep_empty_features=True).fit(train)
 
-    result = prepare_live_input({"term": " 36 months"}, names, imputer)
+    result = prepare_live_input({"term": " 36 months"}, names, imputer, ["term"])
 
     assert result.loc[0, "loan_amnt"] == 2000.0
     assert result.loc[0, "annual_inc"] == 30000.0
