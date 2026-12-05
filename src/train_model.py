@@ -28,7 +28,7 @@ import numpy as np
 import pandas as pd
 import joblib
 
-from sklearn.model_selection import train_test_split, GridSearchCV
+from sklearn.model_selection import train_test_split, GridSearchCV, StratifiedKFold
 from sklearn.impute import SimpleImputer
 from sklearn.metrics import (
     accuracy_score, precision_score, recall_score,
@@ -164,24 +164,20 @@ def load_and_preprocess():
 # ─────────────────────────────────────────────────────────────────────────────
 
 def split(X, y):
-    X_train, X_test, y_train, y_test = train_test_split(
+    # Reserve test first; it is never used for tuning or threshold selection.
+    X_dev, X_test, y_dev, y_test = train_test_split(
         X, y, test_size=TEST_SIZE, random_state=RANDOM_STATE, stratify=y
     )
-
-    # Fit imputation statistics on training data only. Applying an imputer
-    # before the split leaks information from the holdout distribution.
+    X_train, X_val, y_train, y_val = train_test_split(
+        X_dev, y_dev, test_size=TEST_SIZE, random_state=RANDOM_STATE,
+        stratify=y_dev,
+    )
+    # Fit imputation statistics on training rows only.
     imputer = SimpleImputer(strategy="median", keep_empty_features=True)
-    X_train = pd.DataFrame(
-        imputer.fit_transform(X_train),
-        columns=X.columns,
-        index=X_train.index,
-    )
-    X_test = pd.DataFrame(
-        imputer.transform(X_test),
-        columns=X.columns,
-        index=X_test.index,
-    )
-    return X_train, X_test, y_train, y_test, imputer
+    X_train = pd.DataFrame(imputer.fit_transform(X_train), columns=X.columns, index=X_train.index)
+    X_val = pd.DataFrame(imputer.transform(X_val), columns=X.columns, index=X_val.index)
+    X_test = pd.DataFrame(imputer.transform(X_test), columns=X.columns, index=X_test.index)
+    return X_train, X_val, X_test, y_train, y_val, y_test, imputer
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -189,88 +185,30 @@ def split(X, y):
 # ─────────────────────────────────────────────────────────────────────────────
 
 def train_xgboost(X_train, y_train) -> XGBClassifier:
+    """Tune on original training rows; never resample before cross-validation.
+
+    Pre-CV SMOTE leaks information because synthetic neighbors can be split
+    across folds. XGBoost scale_pos_weight handles imbalance without leakage.
     """
-    Train a single XGBoost model with GridSearchCV.
-
-    SMOTE is applied on the training split ONLY to avoid data leakage.
-    SMOTE is capped at 30 000 rows to prevent multi-minute runtimes on
-    large datasets (still representative due to stratified sampling).
-    """
-    SMOTE_CAP = 30_000
-    counter_orig = Counter(y_train)
-    log.info("Class distribution before SMOTE: %s", dict(counter_orig))
-
-    try:
-        from imblearn.over_sampling import SMOTE, RandomOverSampler
-
-        n_minority = counter_orig.get(1, 0)
-
-        if n_minority < 6:
-            log.warning("Minority class too small (%d) — using RandomOverSampler", n_minority)
-            ros = RandomOverSampler(random_state=RANDOM_STATE)
-            X_res, y_res = ros.fit_resample(X_train, y_train)
-        elif len(X_train) > SMOTE_CAP:
-            log.info("Dataset (%d rows) exceeds SMOTE cap (%d). Subsampling first.", len(X_train), SMOTE_CAP)
-            cap_ratio = SMOTE_CAP / len(X_train)
-            sub_idx = (
-                pd.Series(y_train.values)
-                .groupby(y_train.values)
-                .apply(lambda g: g.sample(frac=cap_ratio, random_state=RANDOM_STATE))
-                .index.get_level_values(1)
-            )
-            X_sub, y_sub = X_train.iloc[sub_idx], y_train.iloc[sub_idx]
-            smote = SMOTE(random_state=RANDOM_STATE,
-                          k_neighbors=min(5, Counter(y_sub)[1] - 1))
-            X_sm, y_sm = smote.fit_resample(X_sub, y_sub)
-            log.info("SMOTE on subsample: %d → %d", len(X_sub), len(X_sm))
-            # Combine synthetic minority samples with the full original training set
-            synthetic_only = pd.DataFrame(X_sm, columns=X_train.columns).iloc[len(X_sub):]
-            y_synthetic    = pd.Series(y_sm).iloc[len(y_sub):]
-            X_res = pd.concat([X_train, synthetic_only], ignore_index=True)
-            y_res = pd.concat([y_train, y_synthetic],   ignore_index=True)
-            log.info("Combined training set: %d rows", len(X_res))
-        else:
-            smote = SMOTE(random_state=RANDOM_STATE,
-                          k_neighbors=min(5, n_minority - 1))
-            X_res, y_res = smote.fit_resample(X_train, y_train)
-            log.info("SMOTE applied: %d → %d", len(X_train), len(X_res))
-
-    except ImportError:
-        log.warning("imbalanced-learn not installed — training without SMOTE.")
-        X_res, y_res = X_train, y_train
-
-    # SMOTE has already balanced the training labels. Applying an additional
-    # inverse-frequency class weight would double-correct the imbalance and
-    # can produce excessive false positives and poorly calibrated probabilities.
-    scale_pos_wt = 1.0
-
+    counts = Counter(y_train)
+    if len(counts) != 2 or counts.get(1, 0) == 0:
+        raise ValueError("Training requires both target classes.")
+    scale_pos_wt = counts[0] / counts[1]
+    log.info("Training class distribution: %s; scale_pos_weight=%.3f", dict(counts), scale_pos_wt)
     xgb_base = XGBClassifier(
-        scale_pos_weight = scale_pos_wt,
-        eval_metric      = "aucpr",
-        subsample        = 0.8,
-        colsample_bytree = 0.8,
-        min_child_weight = 3,
-        random_state     = RANDOM_STATE,
-        tree_method      = "hist",
-        device           = "cpu",
+        scale_pos_weight=scale_pos_wt, eval_metric="aucpr",
+        subsample=0.8, colsample_bytree=0.8, min_child_weight=3,
+        random_state=RANDOM_STATE, tree_method="hist", device="cpu",
     )
-
-    param_grid = {
-        "n_estimators":  [100, 200, 300],
-        "max_depth":     [4, 6],
-    }
-
+    param_grid = {"n_estimators": [100, 200, 300], "max_depth": [4, 6]}
+    cv = StratifiedKFold(n_splits=3, shuffle=True, random_state=RANDOM_STATE)
     grid_search = GridSearchCV(
-        estimator  = xgb_base,
-        param_grid = param_grid,
-        scoring    = "roc_auc",
-        cv         = 3,
-        n_jobs     = -1,
-        verbose    = 1,
+        estimator=xgb_base, param_grid=param_grid, scoring="roc_auc",
+        cv=cv, n_jobs=-1, verbose=1, refit=True,
     )
-    grid_search.fit(X_res, y_res)
+    grid_search.fit(X_train, y_train)
     log.info("Best XGBoost params: %s", grid_search.best_params_)
-    log.info("Best ROC-AUC (CV):   %.4f", grid_search.best_score_)
+    log.info("Best training CV ROC-AUC: %.4f", grid_search.best_score_)
     return grid_search.best_estimator_
 
 
@@ -278,41 +216,37 @@ def train_xgboost(X_train, y_train) -> XGBClassifier:
 # 4. EVALUATE
 # ─────────────────────────────────────────────────────────────────────────────
 
-def evaluate(model: XGBClassifier, X_test, y_test) -> dict:
-    probs = model.predict_proba(X_test)[:, 1]
-
-    # Select an operating point from held-out probabilities and calculate all
-    # threshold-dependent metrics at that same operating point.
-    fpr, tpr, thresholds = roc_curve(y_test, probs)
-    best_threshold = float(thresholds[(tpr - fpr).argmax()])
-    preds = (probs >= best_threshold).astype(int)
-
-    recall  = recall_score(y_test, preds,  zero_division=0)
-    f1      = f1_score(y_test, preds,      zero_division=0)
-    roc_auc = roc_auc_score(y_test, probs)
-
-    tn, fp, fn, tp = confusion_matrix(y_test, preds).ravel()
-
+def evaluate(model: XGBClassifier, X_val, y_val, X_test, y_test) -> dict:
+    """Choose threshold on validation data; estimate final performance on test."""
+    val_probs = model.predict_proba(X_val)[:, 1]
+    fpr, tpr, thresholds = roc_curve(y_val, val_probs)
+    finite = np.isfinite(thresholds)
+    if not finite.any():
+        raise ValueError("Could not select a finite decision threshold.")
+    valid_indices = np.flatnonzero(finite)
+    best_index = valid_indices[(tpr[finite] - fpr[finite]).argmax()]
+    best_threshold = float(thresholds[best_index])
+    test_probs = model.predict_proba(X_test)[:, 1]
+    preds = (test_probs >= best_threshold).astype(int)
+    if len(np.unique(y_test)) != 2:
+        raise ValueError("Final test partition must contain both target classes.")
+    tn, fp, fn, tp = confusion_matrix(y_test, preds, labels=[0, 1]).ravel()
     metrics = {
-        "model_name":         "xgboost",
-        "accuracy":           round(float(accuracy_score(y_test, preds)),                   4),
-        "precision":          round(float(precision_score(y_test, preds, zero_division=0)), 4),
-        "recall":             round(float(recall),                                           4),
-        "f1_score":           round(float(f1),                                               4),
-        "roc_auc":            round(float(roc_auc),                                          4),
-        "decision_threshold": round(best_threshold,                                          6),
-        "confusion_matrix": {
-            "tn": int(tn), "fp": int(fp),
-            "fn": int(fn), "tp": int(tp),
-        },
+        "model_name": "xgboost",
+        "evaluation_split": "untouched_stratified_test",
+        "validation_rows": int(len(y_val)),
+        "evaluation_rows": int(len(y_test)),
+        "decision_threshold": round(best_threshold, 6),
+        "accuracy": round(float(accuracy_score(y_test, preds)), 4),
+        "precision": round(float(precision_score(y_test, preds, zero_division=0)), 4),
+        "recall": round(float(recall_score(y_test, preds, zero_division=0)), 4),
+        "f1_score": round(float(f1_score(y_test, preds, zero_division=0)), 4),
+        "roc_auc": round(float(roc_auc_score(y_test, test_probs)), 4),
+        "confusion_matrix": {"tn": int(tn), "fp": int(fp), "fn": int(fn), "tp": int(tp)},
     }
-
-    log.info(
-        "XGBoost — recall=%.4f  f1=%.4f  roc_auc=%.4f  threshold=%.4f",
-        metrics["recall"], metrics["f1_score"],
-        metrics["roc_auc"], best_threshold,
-    )
-    log.info("\n%s", classification_report(y_test, preds))
+    log.info("Final test — recall=%.4f f1=%.4f roc_auc=%.4f; validation threshold=%.4f",
+             metrics["recall"], metrics["f1_score"], metrics["roc_auc"], best_threshold)
+    log.info("\n%s", classification_report(y_test, preds, zero_division=0))
     return metrics
 
 
@@ -356,9 +290,9 @@ def main() -> None:
     args, _ = parser.parse_known_args()
 
     X, y, categorical_values        = load_and_preprocess()
-    X_train, X_test, y_train, y_test, imputer = split(X, y)
-    model                            = train_xgboost(X_train, y_train)
-    metrics                          = evaluate(model, X_test, y_test)
+    X_train, X_val, X_test, y_train, y_val, y_test, imputer = split(X, y)
+    model = train_xgboost(X_train, y_train)
+    metrics = evaluate(model, X_val, y_val, X_test, y_test)
     save_artifacts(model, metrics, list(X.columns), imputer, categorical_values)
     log.info("Training pipeline complete ✅")
 
