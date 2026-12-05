@@ -193,6 +193,11 @@ class LoanModelExplainer:
             try:
                 sv = self.explainer(input_df)
                 raw_values = np.asarray(sv.values[0], dtype=float)
+                # Newer SHAP versions may return one attribution vector per
+                # class; explain the positive/default class (last class).
+                if raw_values.ndim > 1:
+                    raw_values = raw_values[..., -1]
+                raw_values = raw_values.reshape(-1)
                 self.last_explanation_method = "SHAP"
             except Exception:
                 log.exception("SHAP explain_single failed — using fallback importances")
