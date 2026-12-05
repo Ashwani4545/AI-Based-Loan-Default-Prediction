@@ -31,8 +31,8 @@ def sanitize_columns(columns):
     seen = {}
     result = []
     for col in columns:
-        name = re.sub(r"[\\[\\]<>]", "_", str(col))
-        name = re.sub(r"\\s+", "_", name.strip())
+        name = re.sub(r"[\[\]<>]", "_", str(col))
+        name = re.sub(r"\s+", "_", name.strip())
         name = re.sub(r"[^0-9a-zA-Z_]", "_", name)
         if name in seen:
             seen[name] += 1
