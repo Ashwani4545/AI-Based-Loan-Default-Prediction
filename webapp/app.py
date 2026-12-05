@@ -705,9 +705,22 @@ def _score_borrower(form_data: dict) -> dict:
         )
 
         # Shadow model (A/B testing)
-        challenger_prob = 0.0
+        challenger_prob = None
         if CHALLENGER_MODEL:
             challenger_prob = float(CHALLENGER_MODEL.predict_proba(input_df)[0][1])
+
+        # Explainability and reliability diagnostics for this exact application.
+        try:
+            explanation = EXPLAINER.explain_single(input_df)
+        except Exception as explanation_error:
+            log.warning("Per-application explanation unavailable: %s", explanation_error)
+            explanation = []
+        from src.prediction_reliability import assess_prediction_reliability
+        reliability = assess_prediction_reliability(
+            form_data, REFERENCE_DATA, model_prob,
+            challenger_probability=challenger_prob,
+            decision_threshold=float(METRICS.get("decision_threshold", 0.5)),
+        )
 
         # Hugging Face Qualitative Text Risk Evaluation
         text_input = (
@@ -727,7 +740,9 @@ def _score_borrower(form_data: dict) -> dict:
         return {
             "prob":            round(display_prob * 100, 1),
             "model_prob":      round(model_prob * 100, 1),
-            "challenger_prob": round(challenger_prob * 100, 1),
+            "challenger_prob": round(challenger_prob * 100, 1) if challenger_prob is not None else None,
+            "explanation": explanation,
+            "reliability": reliability,
             "risk":            risk_label,
             "verdict":         verdict,
             "show_warning":    show_warning,
