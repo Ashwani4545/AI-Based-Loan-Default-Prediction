@@ -244,7 +244,10 @@ def train_xgboost(X_train, y_train) -> XGBClassifier:
     grid_search.fit(X_train, y_train)
     log.info("Best XGBoost params: %s", grid_search.best_params_)
     log.info("Best training CV ROC-AUC: %.4f", grid_search.best_score_)
-    return grid_search.best_estimator_
+    best_model = grid_search.best_estimator_
+    # Preserve the CV estimate for comparison with held-out partitions.
+    best_model._training_cv_roc_auc = float(grid_search.best_score_)
+    return best_model
 
 
 # ─────────────────────────────────────────────────────────────────────────────
