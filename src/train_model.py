@@ -144,6 +144,10 @@ def load_and_preprocess():
     y = df[TARGET_COLUMN]
 
     categorical_columns = X.select_dtypes(include=["object", "category", "bool"]).columns.tolist()
+    categorical_values = {
+        column: [str(value) for value in X[column].dropna().unique()]
+        for column in categorical_columns
+    }
     X = pd.get_dummies(X, drop_first=True)
     X.columns = sanitize_columns(X.columns)
     X = X.astype("float32")
@@ -152,7 +156,7 @@ def load_and_preprocess():
     # Do not select features on the complete dataset: doing so leaks
     # information from the held-out test partition into model development.
 
-    return X, y, categorical_columns
+    return X, y, categorical_values
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -316,7 +320,7 @@ def evaluate(model: XGBClassifier, X_test, y_test) -> dict:
 # 5. SAVE
 # ─────────────────────────────────────────────────────────────────────────────
 
-def save_artifacts(model: XGBClassifier, metrics: dict, feature_names: list, imputer, categorical_columns: list) -> None:
+def save_artifacts(model: XGBClassifier, metrics: dict, feature_names: list, imputer, categorical_values: dict) -> None:
     import pickle
 
     os.makedirs(os.path.dirname(CHAMPION_MODEL_PATH), exist_ok=True)
@@ -330,7 +334,7 @@ def save_artifacts(model: XGBClassifier, metrics: dict, feature_names: list, imp
 
     os.makedirs(os.path.dirname(PREPROCESSOR_PATH), exist_ok=True)
     joblib.dump({"imputer": imputer, "feature_names": list(feature_names),
-                 "categorical_columns": list(categorical_columns)}, PREPROCESSOR_PATH)
+                 "categorical_values": categorical_values}, PREPROCESSOR_PATH)
     log.info("Preprocessing artifact saved → %s", PREPROCESSOR_PATH)
 
     with open(METRICS_PATH, "w") as f:
@@ -351,11 +355,11 @@ def main() -> None:
 
     args, _ = parser.parse_known_args()
 
-    X, y, categorical_columns       = load_and_preprocess()
+    X, y, categorical_values        = load_and_preprocess()
     X_train, X_test, y_train, y_test, imputer = split(X, y)
     model                            = train_xgboost(X_train, y_train)
     metrics                          = evaluate(model, X_test, y_test)
-    save_artifacts(model, metrics, list(X.columns), imputer, categorical_columns)
+    save_artifacts(model, metrics, list(X.columns), imputer, categorical_values)
     log.info("Training pipeline complete ✅")
 
     if args.push_to_hf or os.environ.get("HF_AUTO_PUSH", "false").lower() in ("true", "1", "yes"):
