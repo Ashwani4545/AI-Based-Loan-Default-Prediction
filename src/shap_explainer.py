@@ -187,11 +187,13 @@ class LoanModelExplainer:
         - impact: absolute magnitude (used for bar width)
         """
         raw_values: np.ndarray
+        self.last_explanation_method = "feature_importance_fallback"
 
         if self.has_shap and self.explainer is not None:
             try:
                 sv = self.explainer(input_df)
-                raw_values = sv.values[0]
+                raw_values = np.asarray(sv.values[0], dtype=float)
+                self.last_explanation_method = "SHAP"
             except Exception:
                 log.exception("SHAP explain_single failed — using fallback importances")
                 raw_values = self._fallback_importances(input_df.columns)
