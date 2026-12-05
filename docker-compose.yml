@@ -8,4 +8,14 @@ services:
       - "5000:5000"
     environment:
       AEGIS_SECRET_KEY: ${AEGIS_SECRET_KEY:?Set AEGIS_SECRET_KEY in the environment}
+      AEGIS_DATABASE_PATH: /app/instance/aegisbank.db
+      DATABASE_AUTO_CREATE: "true"
+      SEED_DEMO_USERS: "false"
+      MODEL_RETRAINING_ENABLED: "false"
+      FLASK_ENV: production
+    volumes:
+      - aegisbank_data:/app/instance
     restart: unless-stopped
+
+volumes:
+  aegisbank_data:
