@@ -289,7 +289,7 @@ def _load_features() -> list:
 def _load_preprocessor():
     try:
         artifact = joblib.load(PREPROCESSOR_PATH)
-        if not isinstance(artifact, dict) or "imputer" not in artifact or "feature_names" not in artifact or "categorical_columns" not in artifact:
+        if not isinstance(artifact, dict) or "imputer" not in artifact or "feature_names" not in artifact or "categorical_values" not in artifact:
             raise ValueError("Invalid preprocessing artifact format")
         if list(artifact["feature_names"]) != MODEL_FEATURES:
             raise ValueError("Preprocessing artifact feature order does not match model_features.pkl")
@@ -485,7 +485,7 @@ def preprocess_input(form_data: dict) -> pd.DataFrame:
         raise RuntimeError("Saved preprocessing artifact is missing or incompatible. Retrain the model before serving predictions.")
     return prepare_live_input(
         form_data, MODEL_FEATURES, MODEL_PREPROCESSOR["imputer"],
-        MODEL_PREPROCESSOR["categorical_columns"],
+        MODEL_PREPROCESSOR["categorical_values"],
     )
 
 
