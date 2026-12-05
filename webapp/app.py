@@ -682,9 +682,9 @@ def save_report(report: str, record_id: str) -> str:
 def _score_borrower(form_data: dict) -> dict:
     """Run the full prediction pipeline on one borrower dict."""
     try:
+        # preprocess_input already applies the saved training feature engineering,
+        # category encoding, column order, and train-only imputation.
         input_df = preprocess_input(form_data)
-        input_df = create_features_live(input_df)
-        input_df = input_df.reindex(columns=MODEL_FEATURES, fill_value=0.0)
 
         model_prob = float(MODEL.predict_proba(input_df)[0][1])
 
