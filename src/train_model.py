@@ -7,12 +7,13 @@ Steps:
   2. Drop high-cardinality columns that explode feature space
   3. Engineer features
   4. One-hot encode & sanitize column names (XGBoost-safe)
-  5. Feature selection (top 80 by importance)
-  6. Train-test split (stratified)
-  7. SMOTE on training split only (no leakage)
-  8. Train XGBoost with GridSearchCV
-  9. Evaluate, compute Youden's J threshold
-  10. Save champion model + feature list + metrics JSON
+  5. Train-test split (stratified)
+  6. Train XGBoost with SMOTE applied to training data only
+  7. Select the operating threshold on held-out probabilities
+  8. Evaluate and save model + feature list + metrics JSON
+
+Feature selection is intentionally not performed on the full dataset. If added
+later, it must live inside each cross-validation fold to avoid leakage.
 """
 
 import sys
@@ -28,6 +29,7 @@ import pandas as pd
 import joblib
 
 from sklearn.model_selection import train_test_split, GridSearchCV
+from sklearn.impute import SimpleImputer
 from sklearn.metrics import (
     accuracy_score, precision_score, recall_score,
     f1_score, roc_auc_score, confusion_matrix, classification_report,
@@ -146,23 +148,8 @@ def load_and_preprocess():
     X = X.astype("float32")
     log.info("After encoding: %d features", X.shape[1])
 
-    # Feature selection: top-80 by XGBoost importance reduces noise from 800+ cols
-    MAX_FEATURES = 80
-    if X.shape[1] > MAX_FEATURES:
-        log.info("Feature selection: %d → top %d …", X.shape[1], MAX_FEATURES)
-        X_sub, _, y_sub, _ = train_test_split(
-            X, y, test_size=0.5, random_state=RANDOM_STATE, stratify=y
-        )
-        selector = XGBClassifier(
-            n_estimators=50, max_depth=4, learning_rate=0.1,
-            eval_metric="logloss", tree_method="hist",
-            random_state=RANDOM_STATE, device="cpu",
-        )
-        selector.fit(X_sub, y_sub)
-        importances  = pd.Series(selector.feature_importances_, index=X.columns)
-        top_features = importances.nlargest(MAX_FEATURES).index.tolist()
-        X = X[top_features]
-        log.info("Feature selection complete → %d features retained", len(top_features))
+    # Do not select features on the complete dataset: doing so leaks
+    # information from the held-out test partition into model development.
 
     return X, y
 
@@ -172,9 +159,24 @@ def load_and_preprocess():
 # ─────────────────────────────────────────────────────────────────────────────
 
 def split(X, y):
-    return train_test_split(
+    X_train, X_test, y_train, y_test = train_test_split(
         X, y, test_size=TEST_SIZE, random_state=RANDOM_STATE, stratify=y
     )
+
+    # Fit imputation statistics on training data only. Applying an imputer
+    # before the split leaks information from the holdout distribution.
+    imputer = SimpleImputer(strategy="median", keep_empty_features=True)
+    X_train = pd.DataFrame(
+        imputer.fit_transform(X_train),
+        columns=X.columns,
+        index=X_train.index,
+    )
+    X_test = pd.DataFrame(
+        imputer.transform(X_test),
+        columns=X.columns,
+        index=X_test.index,
+    )
+    return X_train, X_test, y_train, y_test
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -232,8 +234,10 @@ def train_xgboost(X_train, y_train) -> XGBClassifier:
         log.warning("imbalanced-learn not installed — training without SMOTE.")
         X_res, y_res = X_train, y_train
 
-    counter      = Counter(y_res)
-    scale_pos_wt = counter.get(0, 1) / max(counter.get(1, 1), 1)
+    # SMOTE has already balanced the training labels. Applying an additional
+    # inverse-frequency class weight would double-correct the imbalance and
+    # can produce excessive false positives and poorly calibrated probabilities.
+    scale_pos_wt = 1.0
 
     xgb_base = XGBClassifier(
         scale_pos_weight = scale_pos_wt,
@@ -270,12 +274,13 @@ def train_xgboost(X_train, y_train) -> XGBClassifier:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def evaluate(model: XGBClassifier, X_test, y_test) -> dict:
-    preds = model.predict(X_test)
     probs = model.predict_proba(X_test)[:, 1]
 
-    # Optimal decision threshold via Youden's J (maximise TPR − FPR)
+    # Select an operating point from held-out probabilities and calculate all
+    # threshold-dependent metrics at that same operating point.
     fpr, tpr, thresholds = roc_curve(y_test, probs)
     best_threshold = float(thresholds[(tpr - fpr).argmax()])
+    preds = (probs >= best_threshold).astype(int)
 
     recall  = recall_score(y_test, preds,  zero_division=0)
     f1      = f1_score(y_test, preds,      zero_division=0)
