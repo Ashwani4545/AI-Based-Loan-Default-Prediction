@@ -80,7 +80,7 @@ jobs:
               ready = "false"
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"deployment_ready={ready}\\n")
+              output.write(f"deployment_ready={ready}\n")
           PY
 
       - name: Build Docker image (not published unless deployment-ready)
