@@ -34,7 +34,7 @@ from sklearn.impute import SimpleImputer
 from sklearn.metrics import (
     accuracy_score, precision_score, recall_score,
     f1_score, roc_auc_score, confusion_matrix, classification_report,
-    roc_curve,
+    roc_curve, brier_score_loss,
 )
 from xgboost import XGBClassifier
 
