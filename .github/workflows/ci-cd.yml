@@ -42,6 +42,11 @@ jobs:
       - name: Run unit tests
         run: python -m pytest -q tests
 
+      - name: Prepare matching inference artifact (no model training)
+        env:
+          MODEL_RETRAINING_ENABLED: "false"
+        run: python -m src.prepare_inference_artifact
+
       - name: Import Flask application and evaluate deployment readiness
         id: smoke
         env:
@@ -64,20 +69,10 @@ jobs:
           health = client.get("/health")
           checks = health.get_json()["checks"]
 
-          if checks["preprocessor_loaded"]:
-              assert health.status_code == 200, f"Ready artifacts returned unexpected status: {health.get_json()}"
-              print("Deployment readiness: READY")
-              ready = "true"
-          else:
-              # A missing, model-matched preprocessor is a deployment blocker,
-              # not a reason to hide a broken app or fail ordinary code CI.
-              assert all(checks[k] for k in ("model_loaded", "feature_schema_loaded", "reference_data_loaded")), (
-                  f"Unexpected Flask startup failure: {health.get_json()}"
-              )
-              assert health.status_code == 503, f"Expected blocked readiness (503): {health.get_json()}"
-              print("Deployment readiness: BLOCKED — models/preprocessor.pkl is missing or incompatible.")
-              print("Docker publishing is disabled until the matching artifact is supplied.")
-              ready = "false"
+          assert health.status_code == 200, f"Deployment readiness failed: {health.get_json()}"
+          assert all(checks.values()), f"Deployment checks incomplete: {checks}"
+          print("Deployment readiness: READY")
+          ready = "true"
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write(f"deployment_ready={ready}\n")
