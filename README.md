@@ -159,6 +159,24 @@ Actual: Default         1,976  (FN)          4,021  (TP)
 
 ---
 
+## ⚖️ Group Fairness Audit
+
+Training and standalone evaluation write `fairness_report.json` using predictions
+from the untouched stratified test partition. The audit reports per-group support,
+actual positive rate, selection rate, true-positive rate, false-positive rate,
+precision, and confusion-matrix counts. Groups below 30 rows are suppressed by
+default to reduce unstable small-sample comparisons.
+
+By default, `addr_state` is audited because it is the configured group attribute
+available in this LendingClub-style project. It is a geographic proxy, not a
+protected-class attribute. This report is a screening aid, not a legal disparate-
+impact or fair-lending compliance determination. Race, sex, age, and other
+protected attributes are not inferred when they are absent from the source data.
+
+Configure columns with `FAIRNESS_COLUMNS=addr_state,other_group_column` and the
+suppression floor with `FAIRNESS_MIN_GROUP_SIZE=30`. Group columns are read
+separately for auditing and are not added to model features.
+
 ## 🔍 SHAP Explainability
 
 Every prediction runs **TreeSHAP** (automatically selected for XGBoost) to compute per-feature attributions.
