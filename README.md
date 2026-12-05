@@ -112,12 +112,14 @@ Feature alignment at inference: `reindex(MODEL_FEATURES)` ensures column order m
 
 ### ⚖️ Imbalance Handling
 
-The LendingClub dataset is approximately 80% repay / 20% default. Two mechanisms address this:
+The LendingClub dataset is approximately 80% repay / 20% default. The current leakage-safe
+training pipeline uses XGBoost `scale_pos_weight` calculated from the training partition.
+It does not apply SMOTE before cross-validation, because generating synthetic samples
+before fold separation can leak related observations across folds.
 
-- **SMOTE** — oversamples the minority (default) class in the training set
-- **`scale_pos_weight`** — XGBoost parameter that further upweights the minority class
-
-The decision threshold (0.3445 from `model_metrics.json`) is set conservatively: missing a defaulter (FN) is costlier than rejecting a good borrower (FP).
+The decision threshold is selected on the validation partition; final performance is
+reported on the untouched test partition. Values currently shown in `model_metrics.json`
+are historical until the revised training pipeline is run again.
 
 ### 🚦 Risk Classification
 
