@@ -7,7 +7,7 @@ minimum ROC-AUC and F1 non-regression checks.
 from __future__ import annotations
 import json, logging, os, subprocess, sys
 from pathlib import Path
-from utils.config import CHAMPION_MODEL_PATH, METRICS_PATH, FEATURES_PATH
+from utils.config import CHAMPION_MODEL_PATH, METRICS_PATH, FEATURES_PATH, PREPROCESSOR_PATH
 
 log = logging.getLogger(__name__)
 
@@ -21,7 +21,7 @@ def _metric(metrics, key):
 def retrain_model() -> bool:
     root = Path(__file__).resolve().parent.parent
     lock_path = root / ".model_retrain.lock"
-    artifacts = [Path(CHAMPION_MODEL_PATH), Path(METRICS_PATH), Path(FEATURES_PATH)]
+    artifacts = [Path(CHAMPION_MODEL_PATH), Path(METRICS_PATH), Path(FEATURES_PATH), Path(PREPROCESSOR_PATH)]
     try:
         lock_fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     except FileExistsError:

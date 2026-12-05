@@ -19,10 +19,11 @@ def test_split_fits_imputer_on_training_rows_only(monkeypatch):
         )
 
     monkeypatch.setattr(training, "train_test_split", deterministic_split)
-    X_train, X_test, y_train, y_test = training.split(X, y)
+    X_train, X_test, y_train, y_test, imputer = training.split(X, y)
 
     assert X_train["income"].tolist() == [1.0, 3.0]
     # Training median is 2.0; test missing value must use that value.
     assert X_test.loc[3, "income"] == 2.0
     assert y_train.tolist() == [0, 0]
     assert y_test.tolist() == [1, 1]
+    assert imputer.statistics_[0] == 2.0
