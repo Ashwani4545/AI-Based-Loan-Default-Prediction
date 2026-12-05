@@ -81,7 +81,19 @@ log = logging.getLogger(__name__)
 
 app = Flask(__name__)
 app.config["JSON_SORT_KEYS"] = False
-app.secret_key = os.environ.get("AEGIS_SECRET_KEY", "aegisbank-dev-secret-key-change-in-prod")
+
+_secret_key = os.environ.get("AEGIS_SECRET_KEY")
+if not _secret_key:
+    if os.environ.get("FLASK_ENV", "development").lower() == "production":
+        raise RuntimeError("AEGIS_SECRET_KEY must be set in production.")
+    _secret_key = secrets.token_hex(32)
+    log.warning("AEGIS_SECRET_KEY is unset; using an ephemeral development key.")
+app.secret_key = _secret_key
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=os.environ.get("FLASK_ENV", "development").lower() == "production",
+)
 socketio = SocketIO(app, async_mode="threading")
 
 # ── SWAGGER UI ────────────────────────────────────────────────────────────────
@@ -198,7 +210,10 @@ def _send_email(to: str, subject: str, html_body: str):
 
 
 def _seed_default_users():
-    """Create 4 demo accounts if they don't already exist (idempotent)."""
+    """Create demo accounts only outside production deployments."""
+    if os.environ.get("FLASK_ENV", "development").lower() == "production":
+        log.warning("Skipping demo-account seeding in production.")
+        return
     defaults = [
         ("Admin",      "User",    "admin",        "admin@aegisbank.com",      "Admin@1234"),
         ("Risk",       "Manager", "risk_manager",  "risk@aegisbank.com",       "Risk@1234"),
