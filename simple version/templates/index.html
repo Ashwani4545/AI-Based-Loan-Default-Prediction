@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AegisBank – Loan Default Prediction</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
+<body>
+<header>Aegis<span>Bank</span> · Loan Default Prediction</header>
+<main>
+  <section class="card"><h2>Loan Assessment</h2>
+    <form method="post">
+      {% for f in features %}
+      <label>{{ f.replace('_',' ')|title }}
+        <input name="{{ f }}" type="number" step="any" required value="{{ request.form.get(f,'') }}"></label>
+      {% endfor %}
+      <button>Predict Risk</button>
+    </form>
+  </section>
+
+  {% if result %}
+  <section class="card"><h2>Result</h2>
+    <span class="badge {{ result.risk.split()[0] }}">{{ result.risk }}</span>
+    <div class="big">{{ (result.probability*100)|round(1) }}%</div>
+    <div>Verdict: <b>{{ result.verdict }}</b>{% if result.override %} (loan &gt; 5× income override){% endif %}</div>
+    <h2 style="margin-top:18px">Top Risk Drivers</h2>
+    {% for d in result.drivers %}
+      <div>{{ d.feature.replace('_',' ') }} <small>({{ '%+.2f'|format(d.impact) }})</small></div>
+      <div class="bar"><div style="width:{{ [d.impact|abs*30,100]|min }}%"></div></div>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {% if metrics %}
+  <section class="card"><h2>Model Metrics</h2><div class="stats">
+    {% for k,v in metrics.items() %}<div><b>{{ (v*100)|round(1) }}%</b>{{ k.replace('_',' ')|upper }}</div>{% endfor %}
+  </div></section>
+  {% endif %}
+
+  <section class="card"><h2>Recent Predictions</h2>
+    <table><tr><th>Time</th><th>Loan</th><th>Probability</th><th>Risk</th><th>Verdict</th></tr>
+    {% for h in history %}<tr><td>{{ h.time }}</td><td>{{ h.loan_amnt }}</td>
+      <td>{{ (h.probability*100)|round(1) }}%</td><td>{{ h.risk }}</td><td>{{ h.verdict }}</td></tr>
+    {% else %}<tr><td colspan="5">No predictions yet.</td></tr>{% endfor %}</table>
+  </section>
+</main></body></html>
