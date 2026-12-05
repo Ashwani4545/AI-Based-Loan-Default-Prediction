@@ -407,31 +407,13 @@ def should_retrain() -> bool:
 
 
 def get_current_data() -> pd.DataFrame | None:
+    """Return recent prediction inputs without treating absent fields as zero."""
     history = _load_history()
     if len(history) < 50:
         return None
-
-    cols = [
-        "loan_amnt", "int_rate", "installment", "annual_inc",
-        "dti", "fico_range_low", "open_acc", "revol_bal", "total_acc",
-    ]
-    rows = []
-    for r in history:
-        raw = r.get("raw_input", {})
-        rows.append({
-            "loan_amnt":      float(r.get("loan_amnt")      or raw.get("loan_amnt",      0) or 0),
-            "int_rate":       float(r.get("int_rate")        or raw.get("int_rate",       0) or 0),
-            "installment":    float(raw.get("installment",   0) or 0),
-            "annual_inc":     float(r.get("annual_inc")      or raw.get("annual_inc",     0) or 0),
-            "dti":            float(raw.get("dti",           0) or 0),
-            "fico_range_low": float(r.get("fico")            or raw.get("fico_range_low", 0) or 0),
-            "open_acc":       float(raw.get("open_acc",      0) or 0),
-            "revol_bal":      float(raw.get("revol_bal",     0) or 0),
-            "total_acc":      float(raw.get("total_acc",     0) or 0),
-        })
-
-    df = pd.DataFrame(rows)[cols].dropna()
-    return df if not df.empty else None
+    from monitoring.drift_detection import build_current_dataframe
+    current = build_current_dataframe(history, limit=200)
+    return current if len(current) >= 50 else None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
