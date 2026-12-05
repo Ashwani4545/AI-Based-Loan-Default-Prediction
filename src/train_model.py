@@ -94,30 +94,64 @@ def create_features(df: pd.DataFrame) -> pd.DataFrame:
 
 def _load_alternative_data(df: pd.DataFrame) -> pd.DataFrame:
     """
-    Merge real alternative data if available; otherwise use 0 placeholders.
-    Using 0 is honest — it matches what the inference pipeline sends when
-    these fields are absent from the form, so there is no train/serve skew.
-    Random noise was previously used here which polluted the model.
+    Join alternative data only through a verified, unique record key.
+
+    The repository's 50-row sample file is not evidence that IDs 1..50 map to
+    LendingClub loan records. If no shared key exists, keep the inference
+    schema compatible but use explicit unavailable-value placeholders and
+    emit a prominent warning. Never merge by row order or fabricate a mapping.
     """
+    alternative_columns = [
+        "mobile_usage_score", "digital_txn_count",
+        "utility_payment_score", "employment_stability",
+    ]
     try:
         alt_df = pd.read_csv(ALTERNATIVE_DATA_PATH)
-        log.info("Loaded real alternative data: %s rows", len(alt_df))
-        if "customer_id" in alt_df.columns and "customer_id" in df.columns:
-            df = df.merge(alt_df, on="customer_id", how="left")
-            return df
-        if "id" in alt_df.columns and "id" in df.columns:
-            df = df.merge(alt_df, on="id", how="left")
-            return df
-        log.warning("Cannot merge alternative data — no common ID column. Using 0 placeholders.")
+        log.info("Loaded alternative-data file: %s rows", len(alt_df))
+        join_key = next(
+            (key for key in ("customer_id", "id")
+             if key in alt_df.columns and key in df.columns),
+            None,
+        )
+        if join_key is None:
+            log.warning(
+                "ALTERNATIVE DATA NOT INTEGRATED: no shared customer identifier. "
+                "Keeping zero placeholders only for backward-compatible feature "
+                "schema; these are NOT observed customer values."
+            )
+        elif alt_df[join_key].isna().any() or alt_df[join_key].duplicated().any():
+            log.warning(
+                "ALTERNATIVE DATA NOT INTEGRATED: '%s' contains null or duplicate "
+                "keys; refusing an ambiguous join.",
+                join_key,
+            )
+        else:
+            collisions = set(alternative_columns).intersection(df.columns)
+            if collisions:
+                raise ValueError(
+                    f"Alternative-data columns already exist in loan data: {sorted(collisions)}"
+                )
+            merged = df.merge(
+                alt_df, on=join_key, how="left", validate="many_to_one",
+                indicator="_alternative_data_match",
+            )
+            matched = int((merged["_alternative_data_match"] == "both").sum())
+            log.info(
+                "Alternative data joined on '%s': %d/%d loan rows matched (%.1f%%).",
+                join_key, matched, len(merged),
+                100.0 * matched / max(len(merged), 1),
+            )
+            return merged.drop(columns=["_alternative_data_match"])
     except FileNotFoundError:
-        log.info("No alternative_data.csv found — using 0 placeholders.")
+        log.warning("Alternative-data file not found; alternative features are unavailable.")
     except Exception as exc:
-        log.warning("Alternative data load failed: %s — using 0 placeholders.", exc)
+        log.warning("Alternative-data integration rejected: %s", exc)
 
-    df["mobile_usage_score"]    = 0
-    df["digital_txn_count"]     = 0
-    df["utility_payment_score"] = 0
-    df["employment_stability"]  = 0
+    # Preserve the committed feature schema until a properly keyed dataset is
+    # supplied and a new model is deliberately trained and evaluated.
+    for column in alternative_columns:
+        if column not in df.columns:
+            df[column] = 0.0
     return df
 
 
@@ -217,8 +251,9 @@ def train_xgboost(X_train, y_train) -> XGBClassifier:
 # 4. EVALUATE
 # ─────────────────────────────────────────────────────────────────────────────
 
-def evaluate(model: XGBClassifier, X_val, y_val, X_test, y_test) -> dict:
-    """Choose threshold on validation data; estimate final performance on test."""
+def evaluate(model: XGBClassifier, X_train, y_train, X_val, y_val, X_test, y_test) -> dict:
+    """Choose threshold on validation data; report diagnostics and untouched test performance."""
+    train_probs = model.predict_proba(X_train)[:, 1]
     val_probs = model.predict_proba(X_val)[:, 1]
     fpr, tpr, thresholds = roc_curve(y_val, val_probs)
     finite = np.isfinite(thresholds)
@@ -237,6 +272,16 @@ def evaluate(model: XGBClassifier, X_val, y_val, X_test, y_test) -> dict:
         "evaluation_split": "untouched_stratified_test",
         "validation_rows": int(len(y_val)),
         "evaluation_rows": int(len(y_test)),
+        "training_cv_roc_auc": round(float(getattr(model, "_training_cv_roc_auc", float("nan"))), 4),
+        "train_roc_auc": round(float(roc_auc_score(y_train, train_probs)), 4),
+        "validation_roc_auc": round(float(roc_auc_score(y_val, val_probs)), 4),
+        "test_roc_auc": round(float(roc_auc_score(y_test, test_probs)), 4),
+        "cv_to_test_roc_auc_gap": round(
+            float(getattr(model, "_training_cv_roc_auc", roc_auc_score(y_train, train_probs)))
+            - float(roc_auc_score(y_test, test_probs)), 4
+        ),
+        "validation_brier_score": round(float(brier_score_loss(y_val, val_probs)), 4),
+        "test_brier_score": round(float(brier_score_loss(y_test, test_probs)), 4),
         "decision_threshold": round(best_threshold, 6),
         "accuracy": round(float(accuracy_score(y_test, preds)), 4),
         "precision": round(float(precision_score(y_test, preds, zero_division=0)), 4),
@@ -245,8 +290,16 @@ def evaluate(model: XGBClassifier, X_val, y_val, X_test, y_test) -> dict:
         "roc_auc": round(float(roc_auc_score(y_test, test_probs)), 4),
         "confusion_matrix": {"tn": int(tn), "fp": int(fp), "fn": int(fn), "tp": int(tp)},
     }
-    log.info("Final test — recall=%.4f f1=%.4f roc_auc=%.4f; validation threshold=%.4f",
-             metrics["recall"], metrics["f1_score"], metrics["roc_auc"], best_threshold)
+    log.info(
+        "ROC-AUC diagnostics — CV=%.4f train=%.4f validation=%.4f test=%.4f gap(CV-test)=%.4f",
+        metrics["training_cv_roc_auc"], metrics["train_roc_auc"],
+        metrics["validation_roc_auc"], metrics["test_roc_auc"],
+        metrics["cv_to_test_roc_auc_gap"],
+    )
+    log.info(
+        "Final test — recall=%.4f f1=%.4f roc_auc=%.4f; validation threshold=%.4f",
+        metrics["recall"], metrics["f1_score"], metrics["roc_auc"], best_threshold
+    )
     log.info("\n%s", classification_report(y_test, preds, zero_division=0))
     return metrics
 
@@ -306,7 +359,7 @@ def main() -> None:
     X, y, categorical_values = load_and_preprocess()
     X_train, X_val, X_test, y_train, y_val, y_test, imputer = split(X, y)
     model = train_xgboost(X_train, y_train)
-    metrics = evaluate(model, X_val, y_val, X_test, y_test)
+    metrics = evaluate(model, X_train, y_train, X_val, y_val, X_test, y_test)
 
     # Audit available group attributes on the same untouched test rows.
     # They are read separately and are not model inputs.
