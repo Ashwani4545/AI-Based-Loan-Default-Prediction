@@ -115,9 +115,14 @@ swaggerui_blueprint = get_swaggerui_blueprint(
 app.register_blueprint(swaggerui_blueprint, url_prefix=SWAGGER_URL)
 
 # ── DATABASE ──────────────────────────────────────────────────────────────────
-DB_PATH = Path(__file__).resolve().parent / "aegisbank.db"
-app.config["SQLALCHEMY_DATABASE_URI"]        = f"sqlite:///{DB_PATH}"
+DB_PATH = Path(os.environ.get(
+    "AEGIS_DATABASE_PATH", str(Path(__file__).resolve().parent / "aegisbank.db")
+)).expanduser()
+DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+app.config["SQLALCHEMY_DATABASE_URI"] = DATABASE_URL or f"sqlite:///{DB_PATH}"
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True}
 db = SQLAlchemy(app)
 
 # ── FLASK-MAIL ────────────────────────────────────────────────────────────────
@@ -219,9 +224,12 @@ def _send_email(to: str, subject: str, html_body: str):
 
 
 def _seed_default_users():
-    """Create demo accounts only outside production deployments."""
+    """Create demo accounts only when explicitly enabled in a non-production environment."""
+    enabled = os.environ.get("SEED_DEMO_USERS", "false").strip().lower() in {"1", "true", "yes", "on"}
+    if not enabled:
+        return
     if os.environ.get("FLASK_ENV", "development").lower() == "production":
-        log.warning("Skipping demo-account seeding in production.")
+        log.warning("Refusing to seed demo accounts in production.")
         return
     defaults = [
         ("Admin",      "User",    "admin",        "admin@aegisbank.com",      "Admin@1234"),
@@ -1819,11 +1827,17 @@ def health():
 # ENTRY POINT
 # ─────────────────────────────────────────────────────────────────────────────
 
-if __name__ == "__main__":
+# Gunicorn imports this module instead of executing the script entry point.
+# Create missing tables on startup; this is not a substitute for schema migrations.
+if os.environ.get("DATABASE_AUTO_CREATE", "true").strip().lower() in {"1", "true", "yes", "on"}:
     with app.app_context():
         db.create_all()
         _seed_default_users()
-        log.info("✅ Database ready at %s", DB_PATH)
+        log.info("Database schema checked at %s", DB_PATH)
+
+
+if __name__ == "__main__":
+    app.run()
 
     import socket
     target_port = int(os.environ.get("PORT", 5001))
