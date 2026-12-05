@@ -1188,11 +1188,17 @@ def handle_prediction(form_data):
         model_prob = float(MODEL.predict_proba(input_df)[0][1])
 
         # Shadow model (A/B testing)
-        challenger_prob = 0.0
+        challenger_prob = None
         if CHALLENGER_MODEL:
             challenger_prob = float(CHALLENGER_MODEL.predict_proba(input_df)[0][1])
 
-        log.info("Probability: %.4f | Challenger: %.4f", model_prob, challenger_prob)
+        from src.prediction_reliability import assess_prediction_reliability
+        reliability = assess_prediction_reliability(
+            form_data, REFERENCE_DATA, model_prob,
+            challenger_probability=challenger_prob,
+            decision_threshold=float(METRICS.get("decision_threshold", 0.5)),
+        )
+        log.info("Probability: %.4f | Challenger: %s", model_prob, challenger_prob)
 
         # ── Step 5: override rules ───────────────────────────────────────────
         override, override_reason, adj_prob = check_overrides(form_data)
@@ -1268,7 +1274,8 @@ def handle_prediction(form_data):
             "fairness_check":   fairness_flag,
             "bias_check":       bias_flag,
             "sensitive_warning": sensitive_warning,
-            "challenger_prob":  round(challenger_prob * 100, 2),
+            "challenger_prob":  round(challenger_prob * 100, 2) if challenger_prob is not None else None,
+            "reliability":      reliability,
             "risk_level":       risk_label,
             "show_warning":     show_warning,
             "message":          message,
