@@ -31,3 +31,6 @@ logs/
 explainability/
 *.sqlite
 *.sqlite3
+
+# Rebuilt from the existing champion model and train-only split during deployment
+/models/preprocessor.pkl
