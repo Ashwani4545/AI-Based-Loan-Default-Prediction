@@ -563,13 +563,26 @@ The Docker image uses Python 3.11 and starts the Flask application with Gunicorn
 
 ## ⚙️ Continuous Integration and Docker publishing
 
-The GitHub Actions workflow runs Python compilation, the unit test suite, a Flask/model-artifact smoke check, and a Docker image build on pushes and pull requests to `main`.
+The GitHub Actions workflow runs Python compilation, unit tests, Flask startup checks, and a Docker image build on pushes and pull requests to `main`. It reports deployment readiness separately from code CI: when `models/preprocessor.pkl` is absent or incompatible, CI can still validate the code and build the image, but it marks the deployment as blocked and will not publish the image.
 
-Docker Hub publishing is optional and is disabled unless the repository variable `ENABLE_DOCKERHUB_PUBLISH` is set to `true`. To enable it, configure these repository secrets:
+Docker Hub publishing is optional and is disabled unless the repository variable `ENABLE_DOCKERHUB_PUBLISH` is set to `true`. Publishing additionally requires the model bundle to pass the readiness check. Configure these repository secrets:
 - `DOCKERHUB_USERNAME`
 - `DOCKERHUB_TOKEN`
 
-The CI smoke check intentionally fails if `models/preprocessor.pkl` is missing or does not match the saved feature schema. Run the training pipeline, then commit the generated model bundle (or arrange a secure artifact delivery step) before expecting a deployable build.
+**Current deployment blocker:** the repository does not contain `models/preprocessor.pkl`. Supply the exact preprocessing artifact produced alongside the deployed champion model before deployment. Do not pair a model with an artifact from a different training run.
+
+
+### Runtime configuration and training controls
+
+The Flask app reads its runtime configuration from environment variables:
+- `AEGIS_SECRET_KEY` — required in production; use a long, random secret.
+- `DATABASE_URL` — optional SQLAlchemy database URL. If unset, the app uses `AEGIS_DATABASE_PATH` (default: `webapp/aegisbank.db`).
+- `AEGIS_DATABASE_PATH` — persistent SQLite file path when `DATABASE_URL` is not set. Mount persistent storage at this path in container deployments.
+- `DATABASE_AUTO_CREATE` — defaults to `true` for first-run table creation. This is not a schema migration system; use controlled migrations for schema changes.
+- `SEED_DEMO_USERS` — defaults to `false`. Demo accounts are created only when explicitly enabled outside production.
+- `MODEL_RETRAINING_ENABLED` — defaults to `false`. Both scheduled/drift-triggered retraining and the manual retraining API are disabled unless an operator explicitly opts in.
+
+Runtime databases, compiled Python files, logs, and generated borrower reports are excluded from the current source tree. Removing a file from the current branch does not erase it from older Git history; if a database or report ever contained real borrower data or credentials, treat those values as exposed and rotate credentials / perform an approved history cleanup.
 
 ---
 
