@@ -73,11 +73,12 @@ except ImportError:
 from utils.config import (
     CHAMPION_MODEL_PATH, CHALLENGER_MODEL_PATH, MODEL_PATH,
     FEATURES_PATH, METRICS_PATH, CHALLENGER_METRICS_PATH,
-    HISTORY_PATH, get_risk_level, PROCESSED_DATA_PATH,
+    HISTORY_PATH, get_risk_level, PROCESSED_DATA_PATH, PREPROCESSOR_PATH,
 )
 from feedback_loop import build_feedback_dataset, update_training_data
 from governance import log_decision
 from src.shap_explainer import LoanModelExplainer
+from src.inference_preprocessing import prepare_live_input
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s | %(message)s")
 log = logging.getLogger(__name__)
@@ -285,6 +286,20 @@ def _load_features() -> list:
         return []
 
 
+def _load_preprocessor():
+    try:
+        artifact = joblib.load(PREPROCESSOR_PATH)
+        if not isinstance(artifact, dict) or "imputer" not in artifact or "feature_names" not in artifact:
+            raise ValueError("Invalid preprocessing artifact format")
+        if list(artifact["feature_names"]) != MODEL_FEATURES:
+            raise ValueError("Preprocessing artifact feature order does not match model_features.pkl")
+        log.info("Training preprocessing artifact loaded — %d features", len(artifact["feature_names"]))
+        return artifact["imputer"]
+    except Exception as exc:
+        log.error("Preprocessing artifact unavailable: %s — retrain the model before serving predictions", exc)
+        return None
+
+
 def _load_metrics() -> dict:
     defaults = {
         "accuracy": 0.0, "precision": 0.0, "recall": 0.0,
@@ -343,6 +358,7 @@ if MODEL is None:
 
 CHALLENGER_MODEL = _load_model(CHALLENGER_MODEL_PATH)
 MODEL_FEATURES   = _load_features()
+MODEL_PREPROCESSOR = _load_preprocessor()
 METRICS          = _load_metrics()
 REFERENCE_DATA   = pd.read_csv(PROCESSED_DATA_PATH).iloc[:10_000]
 EXPLAINER        = LoanModelExplainer()
@@ -351,10 +367,11 @@ EXPLAINER        = LoanModelExplainer()
 
 def reload_model() -> None:
     """Reload all artefacts after retraining."""
-    global MODEL, CHALLENGER_MODEL, MODEL_FEATURES, METRICS
+    global MODEL, CHALLENGER_MODEL, MODEL_FEATURES, MODEL_PREPROCESSOR, METRICS
     MODEL            = _load_model(CHAMPION_MODEL_PATH) or _load_model(MODEL_PATH)
     CHALLENGER_MODEL = _load_model(CHALLENGER_MODEL_PATH)
     MODEL_FEATURES   = _load_features()
+    MODEL_PREPROCESSOR = _load_preprocessor()
     METRICS          = _load_metrics()
     EXPLAINER.reload()
     log.info("🔄 Models + SHAP explainer reloaded after retraining")
@@ -461,52 +478,12 @@ def create_features_live(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def preprocess_input(form_data: dict) -> pd.DataFrame:
-    """
-    Convert raw form POST data into a 1-row DataFrame aligned to model features.
-
-    Uses actual form fields (annual_inc, fico_range_low) directly.
-    The HEAD version fabricated these from monthly_income and credit_history_years
-    which caused the audit log to store invented financial data.
-    """
+    """Build the exact training feature matrix and apply the saved train-only imputer."""
     if not MODEL_FEATURES:
         raise RuntimeError("Model feature list is empty — run src/train_model.py first.")
-
-    normalized = dict(form_data)
-    # Fill optional fields that the form may leave blank
-    normalized["dti"]       = normalized.get("dti")       or 0
-    normalized["revol_util"] = normalized.get("revol_util") or 0
-
-    row = {feat: 0.0 for feat in MODEL_FEATURES}
-
-    # Map numeric fields
-    for field in _NUMERIC_FIELDS:
-        if field in row:
-            try:
-                val = float(normalized.get(field, 0) or 0)
-                row[field] = max(val, 0.0)
-            except (ValueError, TypeError):
-                row[field] = 0.0
-
-    # Alternative score for credit-invisible users (FICO == 0)
-    if row.get("fico_range_low", 0) == 0:
-        row["alternative_score"] = (
-            row.get("mobile_usage_score",    0) * 0.3 +
-            row.get("digital_txn_count",     0) * 0.3 +
-            row.get("utility_payment_score", 0) * 0.4
-        )
-
-    # Map categorical → one-hot columns
-    for cat in _CATEGORICAL_FIELDS:
-        value = normalized.get(cat, "")
-        if not value:
-            continue
-        for col_name in (f"{cat}_{value}", f"{cat}__{value}"):
-            if col_name in row:
-                row[col_name] = 1.0
-                break
-
-    df = pd.DataFrame([row])[MODEL_FEATURES].astype("float32")
-    return df
+    if MODEL_PREPROCESSOR is None:
+        raise RuntimeError("Saved preprocessing artifact is missing or incompatible. Retrain the model before serving predictions.")
+    return prepare_live_input(form_data, MODEL_FEATURES, MODEL_PREPROCESSOR)
 
 
 def _validate_input(form_data: dict) -> list:
