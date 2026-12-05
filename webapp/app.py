@@ -1782,11 +1782,19 @@ def api_mlops_reload():
 
 @app.route("/health")
 def health():
-    return jsonify({
-        "status":       "ok",
+    """Readiness probe: return 503 until all prediction-critical artifacts exist."""
+    checks = {
         "model_loaded": MODEL is not None,
-        "features":     len(MODEL_FEATURES),
-    })
+        "feature_schema_loaded": bool(MODEL_FEATURES),
+        "preprocessor_loaded": MODEL_PREPROCESSOR is not None,
+        "reference_data_loaded": REFERENCE_DATA is not None and not REFERENCE_DATA.empty,
+    }
+    ready = all(checks.values())
+    return jsonify({
+        "status": "ready" if ready else "not_ready",
+        "checks": checks,
+        "features": len(MODEL_FEATURES),
+    }), (200 if ready else 503)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
