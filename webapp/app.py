@@ -74,6 +74,7 @@ from utils.config import (
     CHAMPION_MODEL_PATH, CHALLENGER_MODEL_PATH, MODEL_PATH,
     FEATURES_PATH, METRICS_PATH, CHALLENGER_METRICS_PATH,
     HISTORY_PATH, get_risk_level, PROCESSED_DATA_PATH, PREPROCESSOR_PATH,
+    RANDOM_STATE,
 )
 from feedback_loop import build_feedback_dataset, update_training_data
 from governance import log_decision
@@ -360,7 +361,11 @@ CHALLENGER_MODEL = _load_model(CHALLENGER_MODEL_PATH)
 MODEL_FEATURES   = _load_features()
 MODEL_PREPROCESSOR = _load_preprocessor()
 METRICS          = _load_metrics()
-REFERENCE_DATA   = pd.read_csv(PROCESSED_DATA_PATH).iloc[:10_000]
+_reference_source = pd.read_csv(PROCESSED_DATA_PATH)
+REFERENCE_DATA = _reference_source.sample(
+    n=min(10_000, len(_reference_source)), random_state=RANDOM_STATE
+).reset_index(drop=True)
+del _reference_source
 EXPLAINER        = LoanModelExplainer()
 
 
