@@ -18,6 +18,7 @@ CHAMPION_MODEL_PATH    = os.path.join(BASE_DIR, "models", "champion_model.pkl")
 CHALLENGER_MODEL_PATH  = os.path.join(BASE_DIR, "models", "challenger_model.pkl")
 MODEL_PATH             = CHAMPION_MODEL_PATH  # Compatibility
 FEATURES_PATH          = os.path.join(BASE_DIR, "utils",  "model_features.pkl")
+PREPROCESSOR_PATH       = os.path.join(BASE_DIR, "models", "preprocessor.pkl")
 METRICS_PATH           = os.path.join(BASE_DIR, "model_metrics.json")
 CHALLENGER_METRICS_PATH = os.path.join(BASE_DIR, "challenger_metrics.json")
 
