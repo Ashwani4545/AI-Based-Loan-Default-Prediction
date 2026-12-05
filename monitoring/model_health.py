@@ -6,15 +6,13 @@ import pandas as pd
 import subprocess
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from utils.config import HISTORY_PATH, METRICS_PATH, PROCESSED_DATA_PATH
+from utils.config import HISTORY_PATH, PROCESSED_DATA_PATH
 from monitoring.drift_detection import build_current_dataframe, detect_drift
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s | %(message)s")
 log = logging.getLogger(__name__)
 
 RETRAIN_ACCURACY_THRESHOLD = 0.80
-RETRAIN_DRIFT_THRESHOLD = PSI_MEDIUM
-
 def monitor_health():
     log.info("🔍 Starting Model Health Check...")
     
@@ -30,16 +28,26 @@ def monitor_health():
         log.info("Not enough history (%d/20) for health check.", len(history))
         return False
 
-    # 2. Performance Monitoring (using confirmed outcomes if available)
+    # 2. Performance Monitoring uses only independently verified outcomes.
+    # Compare numeric predicted labels, never human-readable decision strings.
     df = pd.DataFrame(history)
-    if "actual_outcome" in df.columns:
-        valid_df = df.dropna(subset=["actual_outcome"])
-        if len(valid_df) >= 10:
-            accuracy = (valid_df["actual_outcome"] == valid_df["verdict"]).mean()
-            log.info("Current Accuracy: %.2f%%", accuracy * 100)
-            if accuracy < RETRAIN_ACCURACY_THRESHOLD:
-                log.warning("🚨 Accuracy dropped below threshold (%.2f < %.2f)", accuracy, RETRAIN_ACCURACY_THRESHOLD)
-                return trigger_retraining("low_accuracy")
+    if {"actual_outcome", "prediction_numeric", "outcome_verified"}.issubset(df.columns):
+        valid_df = df[df["outcome_verified"] == True].dropna(
+            subset=["actual_outcome", "prediction_numeric"]
+        ).copy()
+        if len(valid_df) >= 30:
+            actual = pd.to_numeric(valid_df["actual_outcome"], errors="coerce")
+            predicted = pd.to_numeric(valid_df["prediction_numeric"], errors="coerce")
+            valid = actual.isin([0, 1]) & predicted.isin([0, 1])
+            if int(valid.sum()) >= 30:
+                accuracy = float((actual[valid] == predicted[valid]).mean())
+                log.info("Verified-outcome accuracy (%d cases): %.2f%%", int(valid.sum()), accuracy * 100)
+                if accuracy < RETRAIN_ACCURACY_THRESHOLD:
+                    log.warning(
+                        "🚨 Verified-outcome accuracy below threshold (%.2f < %.2f)",
+                        accuracy, RETRAIN_ACCURACY_THRESHOLD,
+                    )
+                    return trigger_retraining("low_accuracy")
 
     # 3. Drift Monitoring — use reference-derived PSI bins and a real,
     # sufficiently large sample. Never synthesize a fallback current dataset.
