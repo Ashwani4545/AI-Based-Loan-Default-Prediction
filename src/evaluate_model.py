@@ -19,7 +19,7 @@ from sklearn.metrics import (
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from utils.config import MODEL_PATH, METRICS_PATH
+from utils.config import MODEL_PATH, METRICS_PATH, PROCESSED_DATA_PATH, SENSITIVE_COLUMN
 from src.train_model import load_and_preprocess, split
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s | %(message)s")
@@ -65,6 +65,33 @@ def evaluate() -> dict:
 
     probs = model.predict_proba(X_test)[:, 1]
     preds = (probs >= threshold).astype(int)
+
+    # Group attributes are used only for post-hoc diagnostics, never as inputs.
+    import os
+    import pandas as pd
+    from src.fairness_audit import audit_group_fairness, write_fairness_report
+    fairness_columns = [c.strip() for c in os.environ.get("FAIRNESS_COLUMNS", SENSITIVE_COLUMN).split(",") if c.strip()]
+    source_groups = pd.read_csv(PROCESSED_DATA_PATH, usecols=lambda col: col in fairness_columns)
+    fairness_report = {
+        "evaluation_split": "untouched_stratified_test",
+        "requested_group_columns": fairness_columns,
+        "unavailable_group_columns": [c for c in fairness_columns if c not in source_groups.columns],
+        "audits": {},
+    }
+    for column in fairness_columns:
+        if column in source_groups.columns:
+            fairness_report["audits"][column] = audit_group_fairness(
+                y_test, probs, source_groups.loc[X_test.index, column],
+                threshold=threshold,
+                min_group_size=int(os.environ.get("FAIRNESS_MIN_GROUP_SIZE", "30")),
+            )
+    report_path = Path(__file__).resolve().parent.parent / "fairness_report.json"
+    write_fairness_report(fairness_report, report_path)
+    metrics["fairness_audit"] = {
+        "status": "generated" if fairness_report["audits"] else "no_requested_group_columns_available",
+        "report": "fairness_report.json",
+        "audited_columns": list(fairness_report["audits"]),
+    }
     labels = np.unique(y_test)
     if len(labels) != 2:
         raise ValueError("Held-out evaluation requires both target classes.")
