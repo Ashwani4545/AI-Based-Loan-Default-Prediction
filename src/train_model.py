@@ -20,6 +20,7 @@ import sys
 import os
 import re
 import json
+import hashlib
 import logging
 from collections import Counter
 from pathlib import Path
@@ -267,9 +268,22 @@ def save_artifacts(model: XGBClassifier, metrics: dict, feature_names: list, imp
     log.info("Feature list saved  → %s", FEATURES_PATH)
 
     os.makedirs(os.path.dirname(PREPROCESSOR_PATH), exist_ok=True)
-    joblib.dump({"imputer": imputer, "feature_names": list(feature_names),
-                 "categorical_values": categorical_values}, PREPROCESSOR_PATH)
-    log.info("Preprocessing artifact saved → %s", PREPROCESSOR_PATH)
+    model_digest = hashlib.sha256()
+    with open(CHAMPION_MODEL_PATH, "rb") as model_file:
+        for chunk in iter(lambda: model_file.read(1024 * 1024), b""):
+            model_digest.update(chunk)
+    schema_digest = hashlib.sha256(
+        json.dumps(list(feature_names), separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    joblib.dump({
+        "imputer": imputer,
+        "feature_names": list(feature_names),
+        "categorical_values": categorical_values,
+        "format_version": 1,
+        "model_sha256": model_digest.hexdigest(),
+        "feature_schema_sha256": schema_digest,
+    }, PREPROCESSOR_PATH)
+    log.info("Model-matched preprocessing artifact saved → %s", PREPROCESSOR_PATH)
 
     with open(METRICS_PATH, "w") as f:
         json.dump(metrics, f, indent=4)
