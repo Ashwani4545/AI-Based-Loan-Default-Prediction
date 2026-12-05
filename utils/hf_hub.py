@@ -18,7 +18,7 @@ if str(sys_path_root) not in sys.path:
 
 from utils.config import (
     BASE_DIR, CHAMPION_MODEL_PATH, CHALLENGER_MODEL_PATH,
-    FEATURES_PATH, METRICS_PATH, PROCESSED_DATA_PATH,
+    FEATURES_PATH, METRICS_PATH, PREPROCESSOR_PATH, PROCESSED_DATA_PATH,
     HF_MODEL_REPO, HF_DATASET_REPO, HF_TOKEN,
 )
 
@@ -67,7 +67,7 @@ def upload_model_to_hf(
     except Exception as e:
         log.warning(f"Repo creation notice for {repo_id}: {e}")
 
-    default_files = [CHAMPION_MODEL_PATH, FEATURES_PATH, METRICS_PATH]
+    default_files = [CHAMPION_MODEL_PATH, FEATURES_PATH, METRICS_PATH, PREPROCESSOR_PATH]
     if os.path.exists(CHALLENGER_MODEL_PATH):
         default_files.append(CHALLENGER_MODEL_PATH)
 
@@ -115,7 +115,7 @@ def download_model_from_hf(
 
     from huggingface_hub import hf_hub_download
 
-    artifacts = ["champion_model.pkl", "model_features.pkl", "model_metrics.json"]
+    artifacts = ["champion_model.pkl", "model_features.pkl", "model_metrics.json", "preprocessor.pkl"]
     downloaded = []
 
     os.makedirs(target_dir, exist_ok=True)
