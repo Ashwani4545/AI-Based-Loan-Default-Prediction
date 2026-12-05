@@ -42,7 +42,7 @@ from utils.config import (
     PROCESSED_DATA_PATH, TARGET_COLUMN,
     TEST_SIZE, RANDOM_STATE,
     CHAMPION_MODEL_PATH, FEATURES_PATH,
-    METRICS_PATH,
+    METRICS_PATH, PREPROCESSOR_PATH,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s | %(message)s")
@@ -176,7 +176,7 @@ def split(X, y):
         columns=X.columns,
         index=X_test.index,
     )
-    return X_train, X_test, y_train, y_test
+    return X_train, X_test, y_train, y_test, imputer
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -315,7 +315,7 @@ def evaluate(model: XGBClassifier, X_test, y_test) -> dict:
 # 5. SAVE
 # ─────────────────────────────────────────────────────────────────────────────
 
-def save_artifacts(model: XGBClassifier, metrics: dict, feature_names: list) -> None:
+def save_artifacts(model: XGBClassifier, metrics: dict, feature_names: list, imputer) -> None:
     import pickle
 
     os.makedirs(os.path.dirname(CHAMPION_MODEL_PATH), exist_ok=True)
@@ -326,6 +326,10 @@ def save_artifacts(model: XGBClassifier, metrics: dict, feature_names: list) -> 
     with open(FEATURES_PATH, "wb") as f:
         pickle.dump(feature_names, f)
     log.info("Feature list saved  → %s", FEATURES_PATH)
+
+    os.makedirs(os.path.dirname(PREPROCESSOR_PATH), exist_ok=True)
+    joblib.dump({"imputer": imputer, "feature_names": list(feature_names)}, PREPROCESSOR_PATH)
+    log.info("Preprocessing artifact saved → %s", PREPROCESSOR_PATH)
 
     with open(METRICS_PATH, "w") as f:
         json.dump(metrics, f, indent=4)
@@ -346,10 +350,10 @@ def main() -> None:
     args, _ = parser.parse_known_args()
 
     X, y                             = load_and_preprocess()
-    X_train, X_test, y_train, y_test = split(X, y)
+    X_train, X_test, y_train, y_test, imputer = split(X, y)
     model                            = train_xgboost(X_train, y_train)
     metrics                          = evaluate(model, X_test, y_test)
-    save_artifacts(model, metrics, list(X.columns))
+    save_artifacts(model, metrics, list(X.columns), imputer)
     log.info("Training pipeline complete ✅")
 
     if args.push_to_hf or os.environ.get("HF_AUTO_PUSH", "false").lower() in ("true", "1", "yes"):
