@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
+from sklearn.impute import SimpleImputer
 
 # ── ensure project root on path ──────────────────────────────────────────────
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -60,15 +61,10 @@ def clean_data(df: pd.DataFrame) -> pd.DataFrame:
     df = df.drop_duplicates()
     log.info("Dropped %d duplicate rows", before - len(df))
 
-    num_cols = df.select_dtypes(include=["int64", "float64"]).columns
-    cat_cols = df.select_dtypes(include=["object"]).columns
-
-    for col in num_cols:
-        df[col] = df[col].fillna(df[col].median())
-    for col in cat_cols:
-        df[col] = df[col].fillna(df[col].mode()[0])
-
-    log.info("Nulls filled — numeric: median, categorical: mode")
+    # Preserve missing values here. Imputation statistics must be learned
+    # from the training partition only, never from the complete dataset.
+    missing = int(df.isna().sum().sum())
+    log.info("Preserved %d missing values for train-only imputation", missing)
     return df
 
 
@@ -131,9 +127,14 @@ def split_and_scale(df: pd.DataFrame):
     )
     log.info("Train: %s  |  Test: %s", X_train.shape, X_test.shape)
 
+    # Fit imputation and scaling only on the training partition.
+    imputer = SimpleImputer(strategy="median", keep_empty_features=True)
+    X_train_imp = imputer.fit_transform(X_train)
+    X_test_imp  = imputer.transform(X_test)
+
     scaler = StandardScaler()
-    X_train_sc = scaler.fit_transform(X_train)
-    X_test_sc  = scaler.transform(X_test)
+    X_train_sc = scaler.fit_transform(X_train_imp)
+    X_test_sc  = scaler.transform(X_test_imp)
 
     # Handle class imbalance
     if HAS_SMOTE:
@@ -166,11 +167,7 @@ def run_preprocessing() -> None:
     df = clean_data(df)
     df = engineer_features(df)
 
-    # Fill any NaN values introduced by feature engineering (before scaling/SMOTE)
-    num_cols = df.select_dtypes(include=["int64", "float64"]).columns
-    for col in num_cols:
-        if df[col].isna().any():
-            df[col] = df[col].fillna(df[col].median())
+    # Keep missing values intact; train-only imputers are fitted after splitting.
 
     # Save lightly-cleaned version for model training (keep target)
     save_processed(df)
