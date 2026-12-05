@@ -569,7 +569,16 @@ Docker Hub publishing is optional and is disabled unless the repository variable
 - `DOCKERHUB_USERNAME`
 - `DOCKERHUB_TOKEN`
 
-**Current deployment blocker:** the repository does not contain `models/preprocessor.pkl`. Supply the exact preprocessing artifact produced alongside the deployed champion model before deployment. Do not pair a model with an artifact from a different training run.
+**Inference artifact preparation (does not train a model):** the repository intentionally does not commit `models/preprocessor.pkl`. Before a local Docker build, run:
+
+```bash
+python -m src.prepare_inference_artifact
+docker-compose up --build
+```
+
+The preparation command reuses the existing training feature pipeline and deterministic split only to fit the train-partition imputer. It does **not** call XGBoost training, tuning, evaluation, or model promotion. It verifies the resulting feature order against `utils/model_features.pkl` and the existing champion model, and records a SHA-256 model hash. It aborts without writing a usable artifact if those schemas do not match.
+
+GitHub Actions performs the same preparation step before the Flask readiness check and Docker build. Publishing remains gated on the verified artifact. If preparation fails, the saved champion and the committed feature schema are inconsistent; do not bypass that check or substitute a preprocessor from another model.
 
 
 ### Runtime configuration and training controls
