@@ -58,14 +58,17 @@ from flask_swagger_ui import get_swaggerui_blueprint
 # Suppress benign XGBoost pickling warnings
 warnings.filterwarnings("ignore", category=UserWarning, module="xgboost")
 
+# Add both the webapp directory and repository root before importing
+# local modules. This is required when Gunicorn starts with --chdir webapp.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 try:
     from .retrain import retrain_model
 except ImportError:
     from retrain import retrain_model
 
 # ── project imports ──────────────────────────────────────────────────────────
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from utils.config import (
     CHAMPION_MODEL_PATH, CHALLENGER_MODEL_PATH, MODEL_PATH,
