@@ -712,9 +712,11 @@ def _score_borrower(form_data: dict) -> dict:
         # Explainability and reliability diagnostics for this exact application.
         try:
             explanation = EXPLAINER.explain_single(input_df)
+            explanation_method = getattr(EXPLAINER, "last_explanation_method", "unknown")
         except Exception as explanation_error:
             log.warning("Per-application explanation unavailable: %s", explanation_error)
             explanation = []
+            explanation_method = "unavailable"
         from src.prediction_reliability import assess_prediction_reliability
         reliability = assess_prediction_reliability(
             form_data, REFERENCE_DATA, model_prob,
@@ -742,6 +744,7 @@ def _score_borrower(form_data: dict) -> dict:
             "model_prob":      round(model_prob * 100, 1),
             "challenger_prob": round(challenger_prob * 100, 1) if challenger_prob is not None else None,
             "explanation": explanation,
+            "explanation_method": explanation_method,
             "reliability": reliability,
             "risk":            risk_label,
             "verdict":         verdict,
@@ -1175,6 +1178,7 @@ def handle_prediction(form_data):
         # ── Step 2: SHAP explanation ─────────────────────────────────────────
         # explain_single returns real per-prediction SHAP values, not hardcoded values
         explanation = EXPLAINER.explain_single(input_df)
+        explanation_method = getattr(EXPLAINER, "last_explanation_method", "unknown")
 
         # ── Step 3: fairness checks ──────────────────────────────────────────
         fairness_flag    = EXPLAINER.check_individual_fairness(form_data)
@@ -1270,7 +1274,8 @@ def handle_prediction(form_data):
             "expected_profit":  round(expected_profit, 2),
             "model_version":    "v1.0",
             "decision_threshold": threshold,
-            "top_features":     explanation,      # real SHAP values per prediction
+            "top_features":     explanation,
+            "explanation_method": explanation_method,
             "fairness_check":   fairness_flag,
             "bias_check":       bias_flag,
             "sensitive_warning": sensitive_warning,
