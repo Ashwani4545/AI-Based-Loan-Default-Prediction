@@ -23,6 +23,7 @@ Routes:
 from __future__ import annotations
 
 import json
+import hashlib
 import logging
 import os
 import pickle
@@ -306,7 +307,16 @@ def _load_preprocessor():
             raise ValueError("Invalid preprocessing artifact format")
         if list(artifact["feature_names"]) != MODEL_FEATURES:
             raise ValueError("Preprocessing artifact feature order does not match model_features.pkl")
-        log.info("Training preprocessing artifact loaded — %d features", len(artifact["feature_names"]))
+        expected_model_hash = artifact.get("model_sha256")
+        if not expected_model_hash:
+            raise ValueError("Preprocessing artifact has no champion-model integrity hash")
+        digest = hashlib.sha256()
+        with open(CHAMPION_MODEL_PATH, "rb") as model_file:
+            for chunk in iter(lambda: model_file.read(1024 * 1024), b""):
+                digest.update(chunk)
+        if digest.hexdigest() != expected_model_hash:
+            raise ValueError("Preprocessing artifact was generated for a different champion model")
+        log.info("Model-matched preprocessing artifact loaded — %d features", len(artifact["feature_names"]))
         return artifact
     except Exception as exc:
         log.error("Preprocessing artifact unavailable: %s — retrain the model before serving predictions", exc)
