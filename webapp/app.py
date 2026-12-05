@@ -94,6 +94,10 @@ if not _secret_key:
     _secret_key = secrets.token_hex(32)
     log.warning("AEGIS_SECRET_KEY is unset; using an ephemeral development key.")
 app.secret_key = _secret_key
+
+# Model retraining is opt-in. Production inference must never trigger training
+# unless an operator explicitly enables it through deployment configuration.
+MODEL_RETRAINING_ENABLED = os.environ.get("MODEL_RETRAINING_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
@@ -1305,37 +1309,39 @@ def handle_prediction(form_data):
         log_decision(record)
 
         # ── Step 9: background MLOps ─────────────────────────────────────────
-        # Run in a daemon thread so the socket response is not delayed
-        def _background_mlops():
-            try:
-                # Scheduled retraining is allowed only after independently
-                # verified outcomes have been safely appended to the training set.
-                if should_retrain():
-                    log.info("⚡ Checking verified feedback for scheduled retraining…")
-                    feedback_data = build_feedback_dataset()
-                    if feedback_data is not None and update_training_data(feedback_data):
-                        log.info("🔁 Verified feedback appended; evaluating candidate model")
-                        if retrain_model():
-                            reload_model()
-                    else:
-                        log.info("No complete verified feedback available; skipping scheduled retraining.")
+        # Training is disabled by default; inference requests must not launch it.
+        if MODEL_RETRAINING_ENABLED:
+            def _background_mlops():
+                try:
+                    # Scheduled retraining is allowed only after independently
+                    # verified outcomes have been safely appended to the training set.
+                    if should_retrain():
+                        log.info("Checking verified feedback for scheduled retraining")
+                        feedback_data = build_feedback_dataset()
+                        if feedback_data is not None and update_training_data(feedback_data):
+                            log.info("Verified feedback appended; evaluating candidate model")
+                            if retrain_model():
+                                reload_model()
+                        else:
+                            log.info("No complete verified feedback available; skipping scheduled retraining.")
 
-                # Drift-triggered retraining uses the guarded champion/challenger
-                # wrapper; reload the live model only after candidate promotion.
-                from monitoring.drift_detection import detect_drift
-                current_data = get_current_data()
-                if current_data is not None:
-                    _, drift_flag = detect_drift(REFERENCE_DATA, current_data)
-                    if drift_flag:
-                        log.warning("🚨 DRIFT DETECTED — evaluating candidate retraining")
-                        if retrain_model():
-                            reload_model()
+                    # Drift-triggered retraining remains behind the same explicit opt-in.
+                    from monitoring.drift_detection import detect_drift
+                    current_data = get_current_data()
+                    if current_data is not None:
+                        _, drift_flag = detect_drift(REFERENCE_DATA, current_data)
+                        if drift_flag:
+                            log.warning("Drift detected; evaluating candidate retraining")
+                            if retrain_model():
+                                reload_model()
 
-            except Exception as exc:
-                log.error("Background MLOps error: %s", exc)
+                except Exception as exc:
+                    log.error("Background MLOps error: %s", exc)
 
-        import threading
-        threading.Thread(target=_background_mlops, daemon=True).start()
+            import threading
+            threading.Thread(target=_background_mlops, daemon=True).start()
+        else:
+            log.info("Model retraining is disabled; skipping background training.")
 
         emit("progress", {"step": "Decision ready ✓", "percent": 100})
         time.sleep(0.1)
@@ -1767,11 +1773,18 @@ def api_mlops_health():
 @app.route("/api/v1/mlops/retrain", methods=["POST"])
 @role_required("admin")
 def api_mlops_retrain():
+    if not MODEL_RETRAINING_ENABLED:
+        return jsonify({
+            "status": "disabled",
+            "error": "Model retraining is disabled. Set MODEL_RETRAINING_ENABLED=true after an operator-approved maintenance window."
+        }), 503
     try:
-        retrain_model()
+        if not retrain_model():
+            return jsonify({"status": "rejected", "message": "Candidate training failed validation; current model retained."}), 409
         reload_model()
         return jsonify({"status": "success", "message": "Retraining complete."})
     except Exception as e:
+        log.exception("Manual model retraining failed")
         return jsonify({"error": str(e)}), 500
 
 
