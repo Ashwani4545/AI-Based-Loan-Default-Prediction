@@ -73,6 +73,11 @@ def prepare_live_input(form_data, feature_names, imputer):
     fico = raw.get("fico_range_low", np.nan)
 
     row = {name: np.nan for name in feature_names}
+    # A missing categorical value represents the training one-hot baseline,
+    # which is an all-zero vector, not a median-imputed dummy value.
+    for name in feature_names:
+        if any(name.startswith(f"{category}_") for category in CATEGORICAL_FIELDS):
+            row[name] = 0.0
     for field, value in raw.items():
         if field in row:
             row[field] = value
