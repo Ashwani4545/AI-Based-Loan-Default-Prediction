@@ -32,7 +32,7 @@ def evaluate() -> dict:
     # Recreate exactly the same stratified split and train-only imputation used
     # by training. Do not fit or tune anything on the held-out test partition.
     X, y, _ = load_and_preprocess()
-    _, X_test, _, y_test, _ = split(X, y)
+    _, _, X_test, _, _, y_test, _ = split(X, y)
 
     expected = list(getattr(model, "feature_names_in_", X_test.columns))
     if hasattr(model, "get_booster"):
