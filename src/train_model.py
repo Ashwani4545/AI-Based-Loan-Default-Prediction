@@ -7,10 +7,10 @@ Steps:
   2. Drop high-cardinality columns that explode feature space
   3. Engineer features
   4. One-hot encode & sanitize column names (XGBoost-safe)
-  5. Train-test split (stratified)
-  6. Train XGBoost with SMOTE applied to training data only
-  7. Select the operating threshold on held-out probabilities
-  8. Evaluate and save model + feature list + metrics JSON
+  5. Stratified train/validation/test split
+  6. Tune XGBoost using training-only cross-validation
+  7. Select the operating threshold on validation probabilities
+  8. Report final metrics on the untouched test set and save artifacts
 
 Feature selection is intentionally not performed on the full dataset. If added
 later, it must live inside each cross-validation fold to avoid leakage.
