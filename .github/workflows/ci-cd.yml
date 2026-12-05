@@ -15,9 +15,11 @@ concurrency:
 
 jobs:
   test:
-    name: Tests and Flask smoke check
+    name: Tests and deployment-gated Flask smoke check
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      deployment_ready: ${{ steps.smoke.outputs.deployment_ready }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -40,35 +42,54 @@ jobs:
       - name: Run unit tests
         run: python -m pytest -q tests
 
-      - name: Import Flask application
+      - name: Import Flask application and evaluate deployment readiness
+        id: smoke
         env:
           PYTHONPATH: ${{ github.workspace }}/webapp
           FLASK_ENV: testing
           AEGIS_SECRET_KEY: ci-only-not-a-production-secret
+          MODEL_RETRAINING_ENABLED: "false"
         run: |
           python - <<'PY'
+          import os
           import app
+
           assert app.app is not None, "Flask application failed to initialise"
           assert app.MODEL is not None, "Champion model artifact is missing"
           assert app.MODEL_FEATURES, "Model feature schema is missing"
-          assert app.MODEL_PREPROCESSOR is not None, (
-              "models/preprocessor.pkl is missing or incompatible; run src/train_model.py "
-              "and commit the generated preprocessing artifact before deployment"
-          )
           assert not app.REFERENCE_DATA.empty, "Processed reference data is missing"
+          assert app.MODEL_RETRAINING_ENABLED is False, "CI must never run model training"
+
           client = app.app.test_client()
           health = client.get("/health")
-          assert health.status_code == 200, f"Readiness check failed: {health.get_json()}"
-          print("Flask application and prediction artifacts are ready")
+          checks = health.get_json()["checks"]
+
+          if checks["preprocessor_loaded"]:
+              assert health.status_code == 200, f"Ready artifacts returned unexpected status: {health.get_json()}"
+              print("Deployment readiness: READY")
+              ready = "true"
+          else:
+              # A missing, model-matched preprocessor is a deployment blocker,
+              # not a reason to hide a broken app or fail ordinary code CI.
+              assert all(checks[k] for k in ("model_loaded", "feature_schema_loaded", "reference_data_loaded")), (
+                  f"Unexpected Flask startup failure: {health.get_json()}"
+              )
+              assert health.status_code == 503, f"Expected blocked readiness (503): {health.get_json()}"
+              print("Deployment readiness: BLOCKED — models/preprocessor.pkl is missing or incompatible.")
+              print("Docker publishing is disabled until the matching artifact is supplied.")
+              ready = "false"
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"deployment_ready={ready}\\n")
           PY
 
-      - name: Build Docker image
+      - name: Build Docker image (not published unless deployment-ready)
         run: docker build --tag loan-default-app:ci .
 
   publish:
     name: Publish Docker image
     needs: test
-    if: github.event_name == 'push' && vars.ENABLE_DOCKERHUB_PUBLISH == 'true'
+    if: github.event_name == 'push' && vars.ENABLE_DOCKERHUB_PUBLISH == 'true' && needs.test.outputs.deployment_ready == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
