@@ -29,6 +29,7 @@ import pandas as pd
 import joblib
 
 from sklearn.model_selection import train_test_split, GridSearchCV
+from sklearn.impute import SimpleImputer
 from sklearn.metrics import (
     accuracy_score, precision_score, recall_score,
     f1_score, roc_auc_score, confusion_matrix, classification_report,
@@ -158,9 +159,24 @@ def load_and_preprocess():
 # ─────────────────────────────────────────────────────────────────────────────
 
 def split(X, y):
-    return train_test_split(
+    X_train, X_test, y_train, y_test = train_test_split(
         X, y, test_size=TEST_SIZE, random_state=RANDOM_STATE, stratify=y
     )
+
+    # Fit imputation statistics on training data only. Applying an imputer
+    # before the split leaks information from the holdout distribution.
+    imputer = SimpleImputer(strategy="median", keep_empty_features=True)
+    X_train = pd.DataFrame(
+        imputer.fit_transform(X_train),
+        columns=X.columns,
+        index=X_train.index,
+    )
+    X_test = pd.DataFrame(
+        imputer.transform(X_test),
+        columns=X.columns,
+        index=X_test.index,
+    )
+    return X_train, X_test, y_train, y_test
 
 
 # ─────────────────────────────────────────────────────────────────────────────
