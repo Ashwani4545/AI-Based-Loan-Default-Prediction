@@ -626,10 +626,10 @@
       <p class="shap-sub">No heuristic warning was triggered by the available checks.</p>
     {% endif %}
     <div class="metrics-grid">
-      <div class="m-item"><div class="m-label">Near decision threshold</div><div class="m-val">{{ 'Yes' if reliability.near_threshold else 'No' if reliability.near_threshold is not none else 'N/A' }}</div></div>
-      <div class="m-item"><div class="m-label">Numeric outlier fraction</div><div class="m-val">{{ (reliability.numeric_outlier_fraction * 100)|round(1) ~ '%' if reliability.numeric_outlier_fraction is not none else 'N/A' }}</div></div>
+      <div class="m-item"><div class="m-label">Near decision threshold</div><div class="m-val">{{ 'Yes' if reliability.near_threshold else 'No' if reliability.near_threshold is defined else 'N/A' }}</div></div>
+      <div class="m-item"><div class="m-label">Numeric outlier fraction</div><div class="m-val">{{ (reliability.numeric_outlier_fraction * 100)|round(1) ~ '%' if reliability.numeric_outlier_fraction is defined and reliability.numeric_outlier_fraction is not none else 'N/A' }}</div></div>
       <div class="m-item"><div class="m-label">Features outside reference range</div><div class="m-val">{{ (reliability.out_of_range_features or []) | join(', ') or 'None' }}</div></div>
-      <div class="m-item"><div class="m-label">Champion / challenger gap</div><div class="m-val">{{ reliability.champion_challenger_disagreement if reliability.champion_challenger_disagreement is not none else 'N/A' }}</div></div>
+      <div class="m-item"><div class="m-label">Champion / challenger gap</div><div class="m-val">{{ reliability.champion_challenger_disagreement if reliability.champion_challenger_disagreement is defined and reliability.champion_challenger_disagreement is not none else 'N/A' }}</div></div>
     </div>
     <p class="shap-sub" style="margin-bottom:0;">{{ reliability.methodology_note or 'Reliability diagnostics were not recorded for this assessment.' }}</p>
   </div>
