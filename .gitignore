@@ -23,3 +23,11 @@ env/
 # IDEs
 .idea/
 .vscode/
+
+# Runtime state and generated borrower artifacts
+outputs/
+reports/
+logs/
+explainability/
+*.sqlite
+*.sqlite3
