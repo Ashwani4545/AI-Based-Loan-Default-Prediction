@@ -39,6 +39,22 @@ def test_good_predictions_produce_performance_metrics():
     assert result["metrics"]["brier_score"] == pytest.approx(0.01)
 
 
+def test_calibration_threshold_boundary_is_not_a_false_alert():
+    result = evaluate_verified_predictions(records(40))
+    assert result["metrics"]["expected_calibration_error"] == pytest.approx(0.10)
+    assert "calibration_error_above_threshold" not in result["alerts"]
+
+
+def test_calibration_error_above_threshold_still_alerts():
+    rows = [
+        {"outcome_verified": True, "actual_outcome": 0, "model_probability": 20}
+        for _ in range(40)
+    ]
+    result = evaluate_verified_predictions(rows)
+    assert result["status"] == "alert"
+    assert "calibration_error_above_threshold" in result["alerts"]
+
+
 def test_invalid_probability_is_ignored():
     rows = records(40)
     rows[0]["model_probability"] = 140
