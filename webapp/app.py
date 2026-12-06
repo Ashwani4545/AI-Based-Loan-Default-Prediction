@@ -79,6 +79,7 @@ from utils.config import (
 )
 from feedback_loop import build_feedback_dataset, update_training_data
 from governance import log_decision
+from model_approval import submit_request, decide_request, list_requests
 from src.shap_explainer import LoanModelExplainer
 from src.inference_preprocessing import prepare_live_input
 
@@ -1521,6 +1522,38 @@ def governance_dashboard():
         verified_count=verified_count, prediction_count=len(history),
         audit_count=len(audit_entries), recent_events=recent_events,
     )
+
+
+
+@app.route("/governance/approvals")
+@role_required("risk_manager", "compliance", "admin")
+def model_approvals():
+    return render_template("model_approval.html", requests=list_requests())
+
+
+@app.route("/governance/approvals/request", methods=["POST"])
+@role_required("risk_manager", "admin")
+def model_approval_request():
+    try:
+        rid = submit_request(CHALLENGER_MODEL_PATH, CHALLENGER_METRICS_PATH,
+            current_user.id, current_user.email, current_user.role, request.form.get("reason", ""))
+        flash(f"Candidate submitted for independent review ({rid[:8]}).", "success")
+    except (ValueError, OSError, json.JSONDecodeError) as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("model_approvals"))
+
+
+@app.route("/governance/approvals/<request_id>/decision", methods=["POST"])
+@role_required("risk_manager", "compliance", "admin")
+def model_approval_decide(request_id):
+    try:
+        decide_request(request_id, request.form.get("decision"),
+            CHALLENGER_MODEL_PATH, CHALLENGER_METRICS_PATH,
+            current_user.id, current_user.email, current_user.role, request.form.get("reason", ""))
+        flash("Review decision recorded. The champion model was not changed.", "success")
+    except (ValueError, OSError, json.JSONDecodeError) as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("model_approvals"))
 
 
 @app.route("/heatmap")
