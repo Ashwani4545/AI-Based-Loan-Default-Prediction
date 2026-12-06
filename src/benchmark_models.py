@@ -79,7 +79,7 @@ def choose_cost_sensitive_threshold(y_true, probabilities, false_negative_cost=5
     }
 
 
-def prediction_metrics(y_true, probabilities, threshold):
+def prediction_metrics(y_true, probabilities, threshold, false_negative_cost=5.0, false_positive_cost=1.0):
     y = np.asarray(y_true, dtype=int)
     p = np.asarray(probabilities, dtype=float)
     pred = (p >= float(threshold)).astype(int)
@@ -95,6 +95,8 @@ def prediction_metrics(y_true, probabilities, threshold):
         "recall": float(recall_score(y, pred, zero_division=0)),
         "f1": float(f1_score(y, pred, zero_division=0)),
         "confusion_matrix": {"tn": int(tn), "fp": int(fp), "fn": int(fn), "tp": int(tp)},
+        "weighted_error_cost": float(false_negative_cost * fn + false_positive_cost * fp),
+        "weighted_error_cost_per_application": float((false_negative_cost * fn + false_positive_cost * fp) / len(y)),
     }
 
 
@@ -157,7 +159,10 @@ def run_benchmark():
         threshold_info = choose_cost_sensitive_threshold(
             y_val, probabilities, false_negative_cost, false_positive_cost
         )
-        metrics = prediction_metrics(y_val, probabilities, threshold_info["threshold"])
+        metrics = prediction_metrics(
+            y_val, probabilities, threshold_info["threshold"],
+            false_negative_cost, false_positive_cost,
+        )
         validation_results[name] = {
             **metrics,
             "cost_sensitive_threshold": threshold_info,
@@ -185,7 +190,10 @@ def run_benchmark():
 
     # One final, held-out evaluation of the selected candidate only.
     test_probabilities = selected_model.predict_proba(X_test)[:, 1]
-    test_results = prediction_metrics(y_test, test_probabilities, selected_threshold)
+    test_results = prediction_metrics(
+        y_test, test_probabilities, selected_threshold,
+        false_negative_cost, false_positive_cost,
+    )
     report = {
         "benchmark": "calibrated_challenger_comparison",
         "selection_policy": "minimum_validation_cost_then_brier_then_pr_auc",
@@ -193,7 +201,7 @@ def run_benchmark():
         "cost_assumptions": {
             "false_negative_cost": false_negative_cost,
             "false_positive_cost": false_positive_cost,
-            "note": "Illustrative relative cost units; set environment variables to institution-approved values.",
+            "note": "Illustrative relative error-cost units, not currency or a validated financial-loss estimate. Set institution-approved values; actual loss modeling requires exposure-at-default and loss-given-default data.",
         },
         "validation_results": validation_results,
         "selected_challenger": selected_name,

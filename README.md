@@ -204,9 +204,12 @@ Set institution-approved values before running:
 FALSE_NEGATIVE_COST=5 FALSE_POSITIVE_COST=1 python -m src.benchmark_models
 ```
 
-A lower validation cost is the primary selection criterion; Brier score and
-PR-AUC break ties. Calibration quality is reported with Brier score. No
-challenger should be promoted without independent review, temporal validation,
+A lower validation weighted-error cost is the primary selection criterion; Brier score and
+PR-AUC break ties. Validation and held-out test weighted-error costs are reported,
+but these are relative cost units—not currency or a true expected financial-loss
+estimate. A financial-loss model requires reliable exposure-at-default (EAD) and
+loss-given-default (LGD) data. Calibration quality is reported with Brier score.
+No challenger should be promoted without independent review, temporal validation,
 fair-lending assessment, and approval of the cost assumptions.
 
 ## 🔍 SHAP Explainability
