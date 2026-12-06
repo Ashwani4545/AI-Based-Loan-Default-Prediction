@@ -776,3 +776,27 @@ Risk managers and administrators can submit the saved challenger model and its m
 Requests and decisions are separate append-only SQLite events in the configured application database. Database triggers reject updates and deletes to this event table. This is application-level tamper resistance, not a substitute for protected backups, database access controls or an external immutable/WORM audit store.
 
 **Approval does not promote a model.** The workflow never replaces the champion artifact, reloads inference, retrains, or changes production traffic. Any future deployment promotion must remain a separate, explicitly authorised release operation.
+
+
+## Additional validation and deployment hardening
+
+- Model approval HTML forms require a session-bound CSRF token. Invalid or missing tokens are rejected before a request or decision is processed.
+- The approval event ledger is a SQLite append-only event table. Set `MODEL_APPROVAL_DATABASE_PATH` to a persistent mounted SQLite file; when `DATABASE_URL` points to a server database, explicitly configure this path (or `AEGIS_DATABASE_PATH`) so the ledger is not silently stored in an ephemeral container filesystem. Docker Compose mounts the ledger under the persistent `/app/instance` volume.
+- The Docker image runs Gunicorn as an unprivileged `appuser`; only runtime directories are writable by that account.
+- `src.model_validation` provides offline Brier score, expected calibration error, population stability index (PSI), and optional group fairness screening. Example:
+
+```python
+from src.model_validation import validate_prediction_sample
+
+report = validate_prediction_sample(
+    y_true, predicted_probabilities,
+    reference_probabilities=reference_probabilities,
+    groups=group_labels,
+    threshold=0.5,
+    min_group_size=30,
+)
+```
+
+These outputs are diagnostics, not automatic pass/fail decisions or legal compliance conclusions. Use sufficiently mature verified outcomes, institution-approved limits, and review proxy-group limitations before operational use. The helper does not train, tune, promote, or modify any model.
+
+CI exercises these checks through the unit-test suite. Model training and champion replacement are not part of the CI job.
