@@ -36,8 +36,10 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
 
-      - name: Compile Python modules
-        run: python -m compileall -q src utils webapp tests
+      - name: Compile Python modules and deployment tooling
+        run: |
+          python -m compileall -q src utils webapp tests scripts
+          python scripts/deployment_smoke_test.py --help
 
       - name: Run unit tests
         run: python -m pytest -q tests
