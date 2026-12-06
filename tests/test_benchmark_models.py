@@ -6,7 +6,7 @@ from src.benchmark_models import choose_cost_sensitive_threshold, prediction_met
 
 def test_cost_sensitive_threshold_uses_cost_ratio():
     labels = np.array([0, 0, 1, 1])
-    probabilities = np.array([0.1, 0.4, 0.45, 0.9])
+    probabilities = np.array([0.1, 0.5, 0.4, 0.6])
 
     conservative = choose_cost_sensitive_threshold(
         labels, probabilities, false_negative_cost=1, false_positive_cost=5
