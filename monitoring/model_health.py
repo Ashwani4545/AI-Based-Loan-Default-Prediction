@@ -96,7 +96,7 @@ def evaluate_verified_predictions(records, threshold=0.5):
     alerts = []
     if metrics["brier_score"] > DEFAULT_ALERT_THRESHOLDS["brier_score_max"]:
         alerts.append("brier_score_above_threshold")
-    if metrics["expected_calibration_error"] > DEFAULT_ALERT_THRESHOLDS["ece_max"]:
+    if metrics["expected_calibration_error"] > DEFAULT_ALERT_THRESHOLDS["ece_max"] + 1e-12:
         alerts.append("calibration_error_above_threshold")
     if metrics["roc_auc"] is not None and metrics["roc_auc"] < DEFAULT_ALERT_THRESHOLDS["roc_auc_min"]:
         alerts.append("roc_auc_below_threshold")
