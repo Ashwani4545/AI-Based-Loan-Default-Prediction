@@ -80,6 +80,7 @@ from utils.config import (
 from feedback_loop import build_feedback_dataset, update_training_data
 from governance import log_decision
 from model_approval import submit_request, decide_request, list_requests
+from security import get_csrf_token, validate_csrf_token
 from src.shap_explainer import LoanModelExplainer
 from src.inference_preprocessing import prepare_live_input
 
@@ -1533,12 +1534,14 @@ def model_approvals():
     except RuntimeError as exc:
         flash(str(exc), "error")
         requests_list = []
-    return render_template("model_approval.html", requests=requests_list)
+    return render_template("model_approval.html", requests=requests_list, csrf_token=get_csrf_token(session))
 
 
 @app.route("/governance/approvals/request", methods=["POST"])
 @role_required("risk_manager", "admin")
 def model_approval_request():
+    if not validate_csrf_token(session, request.form.get("csrf_token")):
+        abort(400, description="Invalid or missing CSRF token.")
     try:
         rid = submit_request(CHALLENGER_MODEL_PATH, CHALLENGER_METRICS_PATH,
             current_user.id, current_user.email, current_user.role, request.form.get("reason", ""))
@@ -1551,6 +1554,8 @@ def model_approval_request():
 @app.route("/governance/approvals/<request_id>/decision", methods=["POST"])
 @role_required("risk_manager", "compliance", "admin")
 def model_approval_decide(request_id):
+    if not validate_csrf_token(session, request.form.get("csrf_token")):
+        abort(400, description="Invalid or missing CSRF token.")
     try:
         decide_request(request_id, request.form.get("decision"),
             CHALLENGER_MODEL_PATH, CHALLENGER_METRICS_PATH,
