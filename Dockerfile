@@ -9,6 +9,12 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 
+# Run as an unprivileged user while retaining write access only to runtime data.
+RUN useradd --system --create-home --uid 10001 appuser \
+    && mkdir -p /app/instance /app/outputs /app/logs /app/reports \
+    && chown -R appuser:appuser /app/instance /app/outputs /app/logs /app/reports
+USER appuser
+
 EXPOSE 5000
 # The Flask application module lives in webapp/app.py.
 CMD ["gunicorn", "--chdir", "webapp", "--bind", "0.0.0.0:5000", "--workers", "1", "--threads", "8", "app:app"]
