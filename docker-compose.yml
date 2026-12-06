@@ -9,6 +9,7 @@ services:
     environment:
       AEGIS_SECRET_KEY: ${AEGIS_SECRET_KEY:?Set AEGIS_SECRET_KEY in the environment}
       AEGIS_DATABASE_PATH: /app/instance/aegisbank.db
+      MODEL_APPROVAL_DATABASE_PATH: /app/instance/model_approvals.db
       DATABASE_AUTO_CREATE: "true"
       SEED_DEMO_USERS: "false"
       MODEL_RETRAINING_ENABLED: "false"
