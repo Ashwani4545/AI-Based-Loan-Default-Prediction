@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: aegisbank-loan-default
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    numInstances: 1
+    disk:
+      name: aegisbank-runtime-data
+      mountPath: /app/instance
+      sizeGB: 1
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: FLASK_ENV
+        value: production
+      - key: AEGIS_SECRET_KEY
+        generateValue: true
+      - key: AEGIS_DATABASE_PATH
+        value: /app/instance/aegisbank.db
+      - key: MODEL_APPROVAL_DATABASE_PATH
+        value: /app/instance/model_approvals.db
+      - key: DATABASE_AUTO_CREATE
+        value: "true"
+      - key: SEED_DEMO_USERS
+        value: "false"
+      - key: MODEL_RETRAINING_ENABLED
+        value: "false"
