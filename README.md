@@ -208,6 +208,27 @@ expected_loss = calculate_expected_loss(
 
 The utility validates ranges and does not invent PD, EAD, or LGD estimates. Supply institution-approved or empirically estimated values (including an exposure definition at the default horizon and recovery/collateral costs for LGD). The existing web app's FICO-tier LGD heuristic is not a substitute for observed recovery-based LGD; this utility is not wired into live decisions until those data and governance approvals exist.
 
+## 📊 Outcome-Based PD Monitoring
+
+`monitoring/model_health.py` evaluates probability-of-default (PD) quality only when outcomes are explicitly marked `outcome_verified=true`. It uses the original `model_probability` recorded at prediction time, not the rule-adjusted display probability or the predicted verdict.
+
+The monitor reports:
+- Brier score and log loss
+- Expected calibration error (10 probability bins)
+- ROC-AUC and PR-AUC when both outcome classes are present
+- Precision, recall, and F1 at a configurable decision threshold
+- Verified sample count and alert reasons
+
+It requires at least 30 verified outcomes before calculating performance metrics. It writes `outputs/model_health_report.json` and can also be run manually:
+
+```bash
+python -m monitoring.model_health
+```
+
+The current alert thresholds (Brier > 0.25, calibration error > 0.10, ROC-AUC < 0.60) are starter engineering defaults, not regulatory or institution-approved limits. Calibrate them using representative validation cohorts and risk appetite before production use.
+
+**Safety:** monitoring only reports and logs alerts. It never starts retraining, changes a model, or promotes a challenger. A low accuracy score is not used as a substitute for probability calibration or discrimination monitoring. Verified outcome timing, selection bias, and cohort maturity still require review.
+
 ## 📉 Verified Recovery Data and Empirical LGD
 
 The binary outcome confirmation endpoint records whether a loan defaulted or repaid; it does **not** collect cash recoveries, recovery costs, or exposure at default. Therefore those confirmations must not be treated as empirical LGD labels.
