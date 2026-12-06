@@ -1528,7 +1528,12 @@ def governance_dashboard():
 @app.route("/governance/approvals")
 @role_required("risk_manager", "compliance", "admin")
 def model_approvals():
-    return render_template("model_approval.html", requests=list_requests())
+    try:
+        requests_list = list_requests()
+    except RuntimeError as exc:
+        flash(str(exc), "error")
+        requests_list = []
+    return render_template("model_approval.html", requests=requests_list)
 
 
 @app.route("/governance/approvals/request", methods=["POST"])
@@ -1538,7 +1543,7 @@ def model_approval_request():
         rid = submit_request(CHALLENGER_MODEL_PATH, CHALLENGER_METRICS_PATH,
             current_user.id, current_user.email, current_user.role, request.form.get("reason", ""))
         flash(f"Candidate submitted for independent review ({rid[:8]}).", "success")
-    except (ValueError, OSError, json.JSONDecodeError) as exc:
+    except (ValueError, OSError, RuntimeError, json.JSONDecodeError) as exc:
         flash(str(exc), "error")
     return redirect(url_for("model_approvals"))
 
