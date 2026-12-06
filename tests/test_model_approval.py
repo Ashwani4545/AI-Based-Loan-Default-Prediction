@@ -57,3 +57,19 @@ def test_event_log_rejects_update_delete(tmp_path):
     with pytest.raises(sqlite3.IntegrityError, match="append-only"):
         conn.execute("DELETE FROM model_approval_events")
     conn.close()
+
+def test_configured_approval_database_path_is_used(tmp_path, monkeypatch):
+    model = tmp_path / "candidate.pkl"
+    metrics = tmp_path / "metrics.json"
+    ledger = tmp_path / "persistent" / "approvals.db"
+    model.write_bytes(b"candidate")
+    metrics.write_text(json.dumps({"roc_auc": 0.8}), encoding="utf-8")
+    monkeypatch.setenv("MODEL_APPROVAL_DATABASE_PATH", str(ledger))
+    monkeypatch.delenv("AEGIS_DATABASE_PATH", raising=False)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+
+    submit_request(
+        model, metrics, 10, "maker@example.test", "risk_manager",
+        "Ready for an independent governance review.",
+    )
+    assert ledger.is_file()
