@@ -2,7 +2,13 @@ FROM python:3.11-slim-bookworm
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1
+    PIP_NO_CACHE_DIR=1 \
+    FLASK_ENV=production \
+    AEGIS_DATABASE_PATH=/app/instance/aegisbank.db \
+    MODEL_APPROVAL_DATABASE_PATH=/app/instance/model_approvals.db \
+    DATABASE_AUTO_CREATE=true \
+    SEED_DEMO_USERS=false \
+    MODEL_RETRAINING_ENABLED=false
 
 WORKDIR /app
 COPY requirements.txt .
