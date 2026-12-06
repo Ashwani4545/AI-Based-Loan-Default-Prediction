@@ -105,6 +105,9 @@
             >📜 Audit Logs</a
           >
         </li>
+        {% endif %} {# Model governance — risk, compliance and admin #}
+        {% if role in ['risk_manager', 'compliance', 'admin'] %}
+        <li><a href="/governance" class="{% if request.endpoint=='governance_dashboard' %}active{% endif %}">Model Governance</a></li>
         {% endif %} {# Admin Panel — admin only #} {% if role == 'admin' %}
         <li>
           <a

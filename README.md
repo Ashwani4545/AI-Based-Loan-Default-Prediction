@@ -161,6 +161,12 @@ Actual: Default         1,976  (FN)          4,021  (TP)
 
 ---
 
+## 🏛️ Model Governance Dashboard
+
+The role-restricted `/governance` page is available to risk managers, compliance users and administrators. It provides a read-only view of champion/challenger artifact presence and SHA-256 fingerprints, the metrics snapshots on disk, verified-outcome monitoring status, and recent decision-audit metadata. Borrower names, emails and application inputs are excluded from the audit summary.
+
+This is an oversight surface, not an immutable model registry or approval workflow: it does not create version history, approve promotions, retrain, or replace the champion. Metric JSON files are snapshots and may be stale; review their provenance before relying on them.
+
 ## ⚖️ Group Fairness Audit
 
 Training and standalone evaluation write `fairness_report.json` using predictions

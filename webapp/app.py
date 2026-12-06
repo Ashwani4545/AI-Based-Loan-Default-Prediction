@@ -1458,6 +1458,71 @@ def audit():
     return render_template("audit.html", records=records)
 
 
+@app.route("/governance")
+@role_required("risk_manager", "compliance", "admin")
+def governance_dashboard():
+    """Read-only model registry, validation snapshots, monitoring and audit summary."""
+    def read_json(path):
+        try:
+            with open(path, encoding="utf-8") as handle:
+                value = json.load(handle)
+            return value if isinstance(value, (dict, list)) else None
+        except (OSError, json.JSONDecodeError, TypeError):
+            return None
+
+    def artifact_info(path):
+        artifact = Path(path)
+        if not artifact.is_file():
+            return {"available": False, "sha256": None, "size_bytes": None}
+        digest = hashlib.sha256()
+        with artifact.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return {"available": True, "sha256": digest.hexdigest(), "size_bytes": artifact.stat().st_size}
+
+    champion_metrics = read_json(METRICS_PATH) or {}
+    challenger_metrics = read_json(CHALLENGER_METRICS_PATH) or {}
+    health_report = read_json(Path(HISTORY_PATH).parent / "model_health_report.json") or {}
+    history = _load_history()
+    audit_path = Path(__file__).resolve().parent.parent / "logs" / "audit_log.json"
+    audit_entries = read_json(audit_path)
+    if not isinstance(audit_entries, list):
+        audit_entries = []
+
+    recent_events = []
+    for entry in audit_entries[:10]:
+        if isinstance(entry, dict):
+            recent_events.append({
+                "timestamp": entry.get("audit_timestamp") or entry.get("timestamp") or "Unknown",
+                "role": entry.get("user_role") or "system",
+                "model_version": entry.get("model_version") or "Unspecified",
+                "risk_level": entry.get("risk_level") or "Unspecified",
+                "override": bool(entry.get("override_triggered")),
+                "record_id": entry.get("id") or "—",
+            })
+
+    verified_count = sum(
+        1 for row in history if isinstance(row, dict)
+        and row.get("outcome_verified") is True
+        and row.get("actual_outcome") in (0, 1, "0", "1")
+    )
+    registry = {
+        "champion": {
+            "label": "Current champion artifact", "metrics_file": Path(METRICS_PATH).name,
+            "artifact": artifact_info(CHAMPION_MODEL_PATH), "metrics": champion_metrics,
+        },
+        "challenger": {
+            "label": "Offline challenger snapshot", "metrics_file": Path(CHALLENGER_METRICS_PATH).name,
+            "artifact": artifact_info(CHALLENGER_MODEL_PATH), "metrics": challenger_metrics,
+        },
+    }
+    return render_template(
+        "governance.html", registry=registry, health_report=health_report,
+        verified_count=verified_count, prediction_count=len(history),
+        audit_count=len(audit_entries), recent_events=recent_events,
+    )
+
+
 @app.route("/heatmap")
 @login_required
 def heatmap():

@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Model Governance{% endblock %}
+{% block head %}
+<style>
+.gov-shell{max-width:var(--max-w);margin:0 auto;padding:28px 24px 76px}
+.gov-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:20px}
+.gov-card,.gov-panel{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:20px}
+.gov-label{font:11px 'DM Mono',monospace;text-transform:uppercase;letter-spacing:.07em;color:var(--tx-3)}
+.gov-value{font:700 26px 'Syne',sans-serif;color:var(--tx-1);margin-top:7px;overflow-wrap:anywhere}
+.gov-sub{font-size:12px;color:var(--tx-3);margin-top:5px}
+.gov-columns{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:18px}
+.gov-heading{font:700 16px 'Syne',sans-serif;color:var(--tx-1);margin-bottom:5px}
+.gov-table-wrap{overflow-x:auto}
+.gov-table{width:100%;border-collapse:collapse;font-size:12px}
+.gov-table th{font:10px 'DM Mono',monospace;text-transform:uppercase;letter-spacing:.06em;color:var(--tx-3);text-align:left;padding:11px 9px;border-bottom:1px solid var(--border)}
+.gov-table td{padding:12px 9px;color:var(--tx-2);border-bottom:1px solid rgba(255,255,255,.05);vertical-align:top}
+.gov-table tr:last-child td{border-bottom:0}
+.gov-mono{font:11px 'DM Mono',monospace;overflow-wrap:anywhere}
+.gov-status{display:inline-block;padding:4px 9px;border-radius:14px;font:10px 'DM Mono',monospace;background:rgba(255,255,255,.07);color:var(--tx-2)}
+.gov-status.good{background:rgba(34,197,94,.12);color:#22c55e}
+.gov-status.warn{background:rgba(245,158,11,.12);color:#f59e0b}
+.gov-status.bad{background:rgba(239,68,68,.12);color:#ef4444}
+.gov-note{font-size:12px;line-height:1.6;color:var(--tx-3);margin-top:12px}
+.gov-metric{font:600 18px 'DM Mono',monospace;color:var(--tx-1)}
+@media(max-width:850px){.gov-grid{grid-template-columns:repeat(2,1fr)}.gov-columns{grid-template-columns:1fr}}
+@media(max-width:480px){.gov-grid{grid-template-columns:1fr}.gov-shell{padding-left:14px;padding-right:14px}}
+</style>
+{% endblock %}
+{% block content %}
+<div class="hero"><div class="hero-inner">
+  <div class="hero-pill">Governance · Risk · Compliance</div>
+  <h1 class="hero-h1">Model <em>Governance</em></h1>
+  <p class="hero-sub">Read-only oversight of model artifacts, validation snapshots, verified outcomes and decision audit activity.</p>
+</div></div>
+<div class="gov-shell">
+  <div class="gov-grid">
+    <div class="gov-card"><div class="gov-label">Prediction records</div><div class="gov-value">{{ prediction_count }}</div><div class="gov-sub">Current retained history</div></div>
+    <div class="gov-card"><div class="gov-label">Verified outcomes</div><div class="gov-value">{{ verified_count }}</div><div class="gov-sub">Explicitly confirmed records</div></div>
+    <div class="gov-card"><div class="gov-label">Audit events</div><div class="gov-value">{{ audit_count }}</div><div class="gov-sub">Events in local audit log</div></div>
+    <div class="gov-card"><div class="gov-label">PD monitoring</div><div class="gov-value" style="font-size:20px">
+      {% if health_report.get('status') == 'healthy' %}<span class="gov-status good">Thresholds not breached</span>
+      {% elif health_report.get('status') == 'alert' %}<span class="gov-status bad">Alert</span>
+      {% elif health_report.get('status') == 'insufficient_data' %}<span class="gov-status warn">Insufficient data</span>
+      {% else %}<span class="gov-status">No report yet</span>{% endif %}
+    </div><div class="gov-sub">{{ health_report.get('verified_observations', 0) }} evaluated outcomes</div></div>
+  </div>
+  <div class="gov-columns">
+    {% for key, model in registry.items() %}
+    <section class="gov-panel">
+      <div class="gov-heading">{{ model.label }}</div><div class="gov-sub">Metrics snapshot: {{ model.metrics_file }}</div>
+      <div style="margin:16px 0 10px">{% if model.artifact.available %}<span class="gov-status good">Artifact present</span>{% else %}<span class="gov-status warn">Artifact file unavailable</span>{% endif %}</div>
+      <div class="gov-label">Artifact SHA-256</div><div class="gov-mono" style="margin-top:6px">{{ model.artifact.sha256 or 'Not available in this deployment' }}</div>
+      <div class="gov-sub">Size: {{ model.artifact.size_bytes if model.artifact.size_bytes is not none else '—' }} bytes</div>
+      <div class="gov-table-wrap" style="margin-top:14px"><table class="gov-table"><tbody>
+        {% for metric in ['model_name','accuracy','precision','recall','f1_score','roc_auc','decision_threshold','profit'] %}
+          {% if model.metrics.get(metric) is not none %}<tr><td>{{ metric.replace('_',' ')|title }}</td><td class="gov-metric">{{ model.metrics.get(metric) }}</td></tr>{% endif %}
+        {% endfor %}
+      </tbody></table></div>
+    </section>
+    {% endfor %}
+  </div>
+  <section class="gov-panel" style="margin-bottom:18px">
+    <div class="gov-heading">Verified-outcome performance</div><div class="gov-sub">Latest saved report, using explicitly verified outcomes only.</div>
+    {% if health_report.get('metrics') %}
+    <div class="gov-table-wrap" style="margin-top:12px"><table class="gov-table"><tbody>
+      {% for key, value in health_report.get('metrics', {}).items() %}
+      <tr><td>{{ key.replace('_',' ')|title }}</td><td class="gov-metric">{{ '—' if value is none else ('%.4f'|format(value) if value is number else value) }}</td></tr>
+      {% endfor %}
+    </tbody></table></div>
+    {% if health_report.get('alerts') %}<p class="gov-note">Alert codes: {{ health_report.get('alerts')|join(', ') }}</p>{% endif %}
+    {% else %}
+    <p class="gov-note">No eligible monitoring metrics are available. Confirm outcomes through the authorized review workflow and run <span class="gov-mono">python -m monitoring.model_health</span> to refresh the report. At least 30 verified outcomes are required.</p>
+    {% endif %}
+  </section>
+  <section class="gov-panel">
+    <div class="gov-heading">Recent decision audit events</div><div class="gov-sub">Metadata only. Borrower names, email addresses and application inputs are excluded.</div>
+    <div class="gov-table-wrap" style="margin-top:12px"><table class="gov-table">
+      <thead><tr><th>Timestamp</th><th>Role</th><th>Model version</th><th>Risk tier</th><th>Override</th><th>Record ref</th></tr></thead><tbody>
+      {% for event in recent_events %}<tr><td class="gov-mono">{{ event.timestamp }}</td><td>{{ event.role|replace('_',' ')|title }}</td><td>{{ event.model_version }}</td><td>{{ event.risk_level }}</td><td>{% if event.override %}<span class="gov-status warn">Yes</span>{% else %}No{% endif %}</td><td class="gov-mono">{{ event.record_id }}</td></tr>
+      {% else %}<tr><td colspan="6">No audit events are available.</td></tr>{% endfor %}
+      </tbody></table></div>
+  </section>
+  <p class="gov-note">Read-only oversight only: this page does not approve, promote, replace or retrain models. Metric JSON files are historical snapshots and should be refreshed through the approved evaluation process before operational decisions.</p>
+</div>
+{% endblock %}
