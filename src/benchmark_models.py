@@ -15,6 +15,7 @@ from pathlib import Path
 
 import joblib
 import numpy as np
+import pandas as pd
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
@@ -31,11 +32,13 @@ from sklearn.metrics import (
 from sklearn.model_selection import StratifiedKFold
 from xgboost import XGBClassifier
 
-from src.train_model import load_and_preprocess, split
+from src.train_model import load_and_preprocess
+from src.temporal_validation import chronological_split
 from utils.config import (
     CHALLENGER_METRICS_PATH,
     CHALLENGER_MODEL_PATH,
     RANDOM_STATE,
+    PROCESSED_DATA_PATH,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s | %(message)s")
@@ -140,7 +143,17 @@ def run_benchmark():
         raise ValueError("FALSE_NEGATIVE_COST and FALSE_POSITIVE_COST must be positive.")
 
     X, y, _categorical_values = load_and_preprocess()
-    X_train, X_val, X_test, y_train, y_val, y_test, _imputer = split(X, y)
+    # issue_d is removed from model features but retained here solely for
+    # chronological cohort assignment. It is never passed to the estimator.
+    date_frame = pd.read_csv(PROCESSED_DATA_PATH, usecols=["issue_d"])
+    if len(date_frame) != len(X):
+        raise ValueError(
+            "Origination-date rows do not align with the processed feature matrix. "
+            "Re-run preprocessing from the same source dataset."
+        )
+    X_train, X_val, X_test, y_train, y_val, y_test, _imputer, split_metadata = (
+        chronological_split(X, y, date_frame["issue_d"])
+    )
     calibration_cv = StratifiedKFold(n_splits=3, shuffle=True, random_state=RANDOM_STATE)
     candidates = build_candidates(y_train)
     fitted = {}
@@ -196,6 +209,7 @@ def run_benchmark():
     )
     report = {
         "benchmark": "calibrated_challenger_comparison",
+        "data_split": split_metadata,
         "selection_policy": "minimum_validation_cost_then_brier_then_pr_auc",
         "threshold_policy": "minimum_validation_false_negative_false_positive_cost",
         "cost_assumptions": {

@@ -179,6 +179,35 @@ Configure columns with `FAIRNESS_COLUMNS=addr_state,other_group_column` and the
 suppression floor with `FAIRNESS_MIN_GROUP_SIZE=30`. Group columns are read
 separately for auditing and are not added to model features.
 
+## 🗓️ Chronological Validation
+
+The calibrated challenger benchmark uses `issue_d` (loan origination vintage) for a chronological 60% / 20% / 20% train-validation-test split. All loans with the same origination date stay in the same partition. The earliest vintages train the models, the next vintages select the challenger and decision threshold, and the latest vintages provide the final holdout. The date column is used only to assign cohorts and is excluded from model features.
+
+This is a more realistic forward-looking check than a random split, but it is not a complete loan-performance backtest. Validate that every loan has a fully observed and comparable default outcome window, account for right-censoring and vintage seasoning, and confirm that the source date truly represents origination. The benchmark fails rather than silently falling back to a random split when dates are missing or a partition lacks both outcome classes.
+
+## 💰 Expected Loss Utility
+
+`src/expected_loss.py` implements:
+
+```text
+Expected Loss = Probability of Default (PD) × Exposure at Default (EAD) × Loss Given Default (LGD)
+```
+
+Example:
+
+```python
+from src.expected_loss import calculate_expected_loss
+
+expected_loss = calculate_expected_loss(
+    probability_of_default=0.10,
+    exposure_at_default=100_000,
+    loss_given_default=0.40,
+)
+# 4000.0
+```
+
+The utility validates ranges and does not invent PD, EAD, or LGD estimates. Supply institution-approved or empirically estimated values (including an exposure definition at the default horizon and recovery/collateral costs for LGD). The existing web app's FICO-tier LGD heuristic is not a substitute for observed recovery-based LGD; this utility is not wired into live decisions until those data and governance approvals exist.
+
 ## 🧪 Calibrated Challenger Benchmark (opt-in)
 
 The live champion is not changed by this benchmark. Run it explicitly:
