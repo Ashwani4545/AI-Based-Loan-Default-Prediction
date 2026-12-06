@@ -179,6 +179,36 @@ Configure columns with `FAIRNESS_COLUMNS=addr_state,other_group_column` and the
 suppression floor with `FAIRNESS_MIN_GROUP_SIZE=30`. Group columns are read
 separately for auditing and are not added to model features.
 
+## 🧪 Calibrated Challenger Benchmark (opt-in)
+
+The live champion is not changed by this benchmark. Run it explicitly:
+
+```bash
+python -m src.benchmark_models
+```
+
+It compares sigmoid-calibrated Logistic Regression, Random Forest, XGBoost, and
+LightGBM. Calibration folds and model fitting use training data only. The
+validation partition selects the candidate and its cost-sensitive probability
+threshold; the held-out test partition is evaluated once for the selected
+challenger. The resulting model is written to `models/challenger_model.pkl`
+for shadow comparison, and its report is written to `challenger_metrics.json`.
+It never overwrites or promotes `models/champion_model.pkl`.
+
+The default relative cost assumptions are 5 units for a missed default
+(false negative) and 1 unit for a false alarm (false positive). These are
+illustrative—not bank policy or empirically estimated financial losses.
+Set institution-approved values before running:
+
+```bash
+FALSE_NEGATIVE_COST=5 FALSE_POSITIVE_COST=1 python -m src.benchmark_models
+```
+
+A lower validation cost is the primary selection criterion; Brier score and
+PR-AUC break ties. Calibration quality is reported with Brier score. No
+challenger should be promoted without independent review, temporal validation,
+fair-lending assessment, and approval of the cost assumptions.
+
 ## 🔍 SHAP Explainability
 
 Every prediction runs **TreeSHAP** (automatically selected for XGBoost) to compute per-feature attributions.
