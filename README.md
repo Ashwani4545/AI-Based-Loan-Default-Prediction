@@ -208,6 +208,41 @@ expected_loss = calculate_expected_loss(
 
 The utility validates ranges and does not invent PD, EAD, or LGD estimates. Supply institution-approved or empirically estimated values (including an exposure definition at the default horizon and recovery/collateral costs for LGD). The existing web app's FICO-tier LGD heuristic is not a substitute for observed recovery-based LGD; this utility is not wired into live decisions until those data and governance approvals exist.
 
+## 📉 Verified Recovery Data and Empirical LGD
+
+The binary outcome confirmation endpoint records whether a loan defaulted or repaid; it does **not** collect cash recoveries, recovery costs, or exposure at default. Therefore those confirmations must not be treated as empirical LGD labels.
+
+`src/recovery_data.py` builds an offline LGD dataset from a separately governed recovery export. Start with the header template at `data/templates/recovery_outcomes_template.csv` and provide one row per defaulted loan with these fields:
+
+| Field | Meaning |
+|---|---|
+| `loan_id` | Stable pseudonymous loan identifier; no borrower name or direct identifier |
+| `default_date` | Date the loan entered the institution's defined default state |
+| `ead_at_default` | Outstanding exposure measured at the default date, using a consistent policy |
+| `gross_recoveries` | Principal cash recovered through the observation date, excluding interest and fees |
+| `recovery_costs` | Direct recovery/collection costs over the same observation window |
+| `observation_end_date` | Date through which recoveries and costs are complete |
+| `outcome_verified` | Explicit true/false verification flag from the source system |
+
+Run after exporting an access-controlled, de-identified CSV:
+
+```bash
+python -m src.recovery_data \
+  --input /secure/path/recovery_outcomes.csv \
+  --output /secure/path/validated_lgd_observations.csv \
+  --min-seasoning-months 12
+```
+
+The module rejects duplicate IDs, unverified outcomes, invalid amounts/dates, immature recovery windows, and derived LGD outside [0, 1]. It calculates:
+
+```text
+LGD = (EAD at default - principal recoveries + recovery costs) / EAD at default
+```
+
+It also reports loan count, total EAD, total net loss, median LGD, and exposure-weighted LGD by default vintage. The 12-month seasoning default is a configurable minimum, not a claim that all portfolios have a 12-month recovery horizon; select a horizon consistent with the institution's workout policy and validate completeness/censoring. Do not mix principal-only and total-balance recoveries or inconsistent cost definitions.
+
+This is an offline data-preparation pipeline only. It does not write to the live app, alter FICO-tier LGD, train a model, or promote any artifact. A risk/model-governance review must approve the definition, cohort representativeness, recovery horizon, and downstream use before replacing any heuristic.
+
 ## 🧪 Calibrated Challenger Benchmark (opt-in)
 
 The live champion is not changed by this benchmark. Run it explicitly:
