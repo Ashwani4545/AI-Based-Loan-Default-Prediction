@@ -768,3 +768,11 @@ This project is developed for academic and research purposes. See `LICENSE.txt` 
 
 **Ashwani Pandey** — MCA Final Year Project  
 GitHub: [@Ashwani4545](https://github.com/Ashwani4545)
+
+## Model approval and maker-checker governance
+
+Risk managers and administrators can submit the saved challenger model and its metrics snapshot for independent review at /governance/approvals. Risk managers, compliance reviewers and administrators can approve or reject a pending request, but the original requester cannot decide their own request. The workflow records SHA-256 fingerprints of both files and re-checks them at decision time; changed files invalidate the pending review.
+
+Requests and decisions are separate append-only SQLite events in the configured application database. Database triggers reject updates and deletes to this event table. This is application-level tamper resistance, not a substitute for protected backups, database access controls or an external immutable/WORM audit store.
+
+**Approval does not promote a model.** The workflow never replaces the champion artifact, reloads inference, retrains, or changes production traffic. Any future deployment promotion must remain a separate, explicitly authorised release operation.
