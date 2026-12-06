@@ -8,7 +8,9 @@ from pathlib import Path
 
 
 def _connect(db_path=None):
-    path = Path(db_path or os.environ.get("AEGIS_DATABASE_PATH", Path(__file__).resolve().parent / "webapp" / "aegisbank.db")).expanduser()
+    if not db_path and os.environ.get("DATABASE_URL") and not os.environ.get("AEGIS_DATABASE_PATH"):
+        raise RuntimeError("Set AEGIS_DATABASE_PATH to a persistent SQLite file for the approval event ledger when DATABASE_URL is configured.")
+    path = Path(db_path or os.environ.get("AEGIS_DATABASE_PATH", Path(__file__).resolve().parent / "aegisbank.db")).expanduser()
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(path), timeout=15)
     conn.row_factory = sqlite3.Row
